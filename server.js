@@ -337,8 +337,16 @@ const server = http.createServer(async (req, res) => {
           autorizadaSPA: !!campanha.numCertificadoSPA,
         });
       }
+      // Campanhas existentes, para o seletor do painel.
+      if (req.method === 'GET' && p === '/api/v1/admin/campanhas') {
+        return send(res, 200, { atual: CAMPANHA.id, campanhas: await store.listarCampanhas() });
+      }
+
       if (req.method === 'GET' && p === '/api/v1/admin/notas') {
-        const notas = await store.listarNotas(null);
+        // Sem parâmetro, mostra a campanha ATIVA. Antes vinha tudo junto e as
+        // notas das bicicletas se misturavam com as do Natal na moderação.
+        const campanhaId = url.searchParams.get('campanha') || CAMPANHA.id;
+        const notas = await store.listarNotas(null, campanhaId === 'todas' ? null : campanhaId);
         // Nome de quem enviou, para a moderação não precisar cruzar IDs à mão.
         const parts = await store.listarParticipantes(null);
         const quem = new Map(parts.map(pt => [pt.id, { nome: pt.nome, cpf: svc.mascararCpf(pt.cpf) }]));

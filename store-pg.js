@@ -286,9 +286,28 @@ async function getNota(cli, id) {
   const { rows } = await ex(cli).query('SELECT * FROM nota_fiscal WHERE id = $1', [id]);
   return mapNota(rows[0]);
 }
-async function listarNotas(cli) {
-  const { rows } = await ex(cli).query('SELECT * FROM nota_fiscal ORDER BY criado_em DESC');
+/**
+ * Notas para a moderação. `campanhaId` é opcional, mas o painel sempre manda:
+ * sem filtro, as notas da campanha das bicicletas apareciam misturadas com as do
+ * Natal e a moderação tinha de separar no olho.
+ */
+async function listarNotas(cli, campanhaId) {
+  const { rows } = await ex(cli).query(
+    `SELECT * FROM nota_fiscal ${campanhaId ? 'WHERE campanha_id = $1' : ''} ORDER BY criado_em DESC`,
+    campanhaId ? [campanhaId] : []);
   return rows.map(mapNota);
+}
+
+/** Campanhas existentes, da mais recente para a mais antiga (para o seletor). */
+async function listarCampanhas() {
+  const { rows } = await pool.query(
+    `SELECT c.id, c.nome, c.modalidade, c.data_inicio, c.data_fim, c.status,
+            (SELECT count(*)::int FROM nota_fiscal n WHERE n.campanha_id = c.id) AS notas
+     FROM campanha c ORDER BY c.data_inicio DESC`);
+  return rows.map(r => ({
+    id: r.id, nome: r.nome, modalidade: r.modalidade, status: r.status,
+    dataInicio: r.data_inicio, dataFim: r.data_fim, notas: r.notas,
+  }));
 }
 /**
  * Notas de um participante. `campanhaId` é opcional por compatibilidade, mas no
@@ -683,7 +702,7 @@ module.exports = {
   getCampanha,
   getParticipante, getParticipantePorCpfHash, listarParticipantes, criarParticipante,
   registrarConsentimento, atualizarTotais,
-  getNota, getNotaPorChave, listarNotas, notasDoParticipante, criarNota, atualizarStatusNota,
+  getNota, getNotaPorChave, listarNotas, listarCampanhas, notasDoParticipante, criarNota, atualizarStatusNota,
   salvarFoto, getFoto,
   numerosDoParticipante, numerosAtivos, contarNumeros, emitirNumeros, inutilizarNumeros,
   criarSorteio, criarGanhador,

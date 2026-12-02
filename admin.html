@@ -43,8 +43,8 @@
   .card h2{font-family:var(--serif);font-size:24px;color:var(--verde);margin:0 0 14px}
   .hint{color:var(--suave);font-size:14px;margin:-6px 0 16px}
   label{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--musgo);margin:14px 0 6px}
-  input{width:100%;padding:12px 14px;border:1px solid var(--linha);border-radius:10px;font-size:15px;font-family:var(--sans);background:var(--creme)}
-  input:focus{outline:none;border-color:var(--dourado);background:#fff}
+  input,select{width:100%;padding:12px 14px;border:1px solid var(--linha);border-radius:10px;font-size:15px;font-family:var(--sans);background:var(--creme)}
+  input:focus,select:focus{outline:none;border-color:var(--dourado);background:#fff}
   .row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:120px}
   .btn{background:var(--verde);color:var(--areia);border:none;padding:12px 22px;border-radius:26px;font-size:14px;letter-spacing:.03em;cursor:pointer;margin-top:16px;font-family:var(--sans)}
   .btn:hover{background:#3c4231}
@@ -92,7 +92,23 @@
     <div class="card"><h2>Visão geral</h2><div class="kpis" id="a-kpis"></div></div>
 
     <div class="card"><h2>Moderação de notas</h2>
-      <p class="hint">Aprovar gera os Números da Sorte automaticamente. Cancelar recalcula e inutiliza números.</p>
+      <p class="hint" id="a-notas-hint">Aprovar libera o brinde automaticamente quando o participante atinge o valor mínimo.</p>
+      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
+        <div style="flex:1;min-width:260px">
+          <label for="a-campanha" style="margin-top:0">Campanha</label>
+          <select id="a-campanha" onchange="listarNotas()"></select>
+        </div>
+        <div style="min-width:170px">
+          <label for="a-filtro-status" style="margin-top:0">Situação</label>
+          <select id="a-filtro-status" onchange="listarNotas()">
+            <option value="EM_ANALISE">Em análise</option>
+            <option value="">Todas</option>
+            <option value="APROVADA">Aprovadas</option>
+            <option value="REJEITADA">Rejeitadas</option>
+            <option value="CANCELADA">Canceladas</option>
+          </select>
+        </div>
+      </div>
       <div id="a-notas"></div>
     </div>
 

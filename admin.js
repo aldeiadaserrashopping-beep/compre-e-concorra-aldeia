@@ -19,19 +19,52 @@ async function adminLogin() {
     $('login').classList.add('hidden'); $('painel').classList.remove('hidden');
     $('a-export').href = `/api/v1/admin/export/participantes.csv?token=${TOKEN}`;
     $('a-scpc').href = `/api/v1/admin/export/lista-participantes-scpc.csv?token=${TOKEN}`;
+    await carregarCampanhas();
     dash(); listarNotas();
   } catch (e) { msg('a-msg', e.message, false); }
 }
 
 async function dash() {
   const d = await api('/api/v1/admin/dashboard');
-  $('a-kpis').innerHTML =
-    metric('Participantes', d.participantes) + metric('Notas', d.notas) +
-    metric('Números ativos', d.numerosAtivos) + metric('Inutilizados', d.numerosInutilizados) +
-    metric('Valor validado', money(d.valorValidado)) + metric('Autorização SPA', d.autorizadaSPA ? 'OK' : 'PENDENTE');
+  const emAnalise = (d.notasPorStatus || {}).EM_ANALISE || 0;
+  const base = metric('Participantes', d.participantes) + metric('Notas', d.notas) +
+               metric('Em análise', emAnalise) + metric('Valor validado', money(d.valorValidado));
+  // Compre e ganhe não tem Número da Sorte nem certificado: o que a operação
+  // precisa ver é o estoque de brindes e quantos já foram entregues.
+  if (d.modalidade === 'COMPRE_GANHE' && d.estoque) {
+    $('a-kpis').innerHTML = base +
+      metric('Brindes entregues', d.estoque.retirados) +
+      metric('Disponíveis', d.estoque.disponiveis) +
+      metric('Aguardando retirada', d.estoque.aguardando);
+    return;
+  }
+  $('a-kpis').innerHTML = base +
+    metric('Números ativos', d.numerosAtivos) + metric('Inutilizados', d.numerosInutilizados);
 }
 
-async function listarNotas() { $('a-notas').innerHTML = tabelaNotas(await api('/api/v1/admin/notas')); }
+// -------- Seletor de campanha --------
+// A moderação abre sempre na campanha ATIVA. As anteriores continuam
+// acessíveis para consulta, mas não se misturam na fila do dia a dia.
+let CAMPANHA_ATUAL = null;
+async function carregarCampanhas() {
+  try {
+    const r = await api('/api/v1/admin/campanhas');
+    CAMPANHA_ATUAL = r.atual;
+    $('a-campanha').innerHTML = r.campanhas.map(c =>
+      `<option value="${c.id}"${c.id === r.atual ? ' selected' : ''}>${c.nome} · ${c.notas} nota(s)${c.id === r.atual ? ' — atual' : ''}</option>`
+    ).join('') + '<option value="todas">Todas as campanhas</option>';
+  } catch { /* sem seletor, a API já devolve a campanha atual por padrão */ }
+}
+
+async function listarNotas() {
+  const camp = ($('a-campanha') || {}).value || '';
+  const status = ($('a-filtro-status') || {}).value || '';
+  let notas = await api('/api/v1/admin/notas' + (camp ? `?campanha=${encodeURIComponent(camp)}` : ''));
+  if (status) notas = notas.filter(n => n.status === status);
+  const aviso = (camp && camp !== 'todas' && camp !== CAMPANHA_ATUAL)
+    ? '<div class="msg err">Você está vendo uma campanha ENCERRADA. Não aprove nem rejeite notas aqui.</div>' : '';
+  $('a-notas').innerHTML = aviso + tabelaNotas(notas);
+}
 async function aprovar(id) { await api(`/api/v1/admin/notas/${id}/aprovar`, 'POST', {}); dash(); listarNotas(); }
 async function rejeitar(id) { const m = prompt('Motivo da rejeição:', 'Nota ilegível'); if (m === null) return; await api(`/api/v1/admin/notas/${id}/rejeitar`, 'POST', { motivo: m }); dash(); listarNotas(); }
 async function cancelar(id) { const m = prompt('Motivo do cancelamento:', 'Nota cancelada na SEFAZ'); if (m === null) return; await api(`/api/v1/admin/notas/${id}/cancelar`, 'POST', { motivo: m }); dash(); listarNotas(); }
