@@ -6,8 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node test.js",
-    "test:integracao": "node test-integracao.js",
-    "test:sefaz": "node test-sefaz.js"
+    "test:integracao": "node test-integracao.js"
   },
   "engines": {
     "node": ">=18"

@@ -16,6 +16,7 @@
  * Vai também o que exige ação humana: notas paradas além do prazo de 1 dia útil
  * e estoque chegando ao fim.
  */
+const core = require('./core');
 const email = require('./email');
 
 const brl = (cents) => (cents / 100).toLocaleString('pt-BR',
@@ -51,7 +52,6 @@ async function montar(store, CAMPANHA) {
   const aprovadas = notas.filter((n) => n.status === 'APROVADA');
   const valorAprovado = aprovadas.reduce((t, n) => t + n.valorElegivelCents, 0);
   const participantes = new Set(notas.map((n) => n.participanteId)).size;
-  const automaticas = aprovadas.filter((n) => n.analisadoPor === 'leitura-automatica').length;
 
   const doDia = notas.filter((n) => mesmoDia(n.criadoEm, hoje));
   const analisadasHoje = notas.filter((n) => n.analisadoEm && mesmoDia(n.analisadoEm, hoje));
@@ -123,7 +123,6 @@ async function montar(store, CAMPANHA) {
   L('ACUMULADO DA CAMPANHA');
   L(`  Notas recebidas ............ ${notas.length}`);
   L(`    aprovadas ................ ${porStatus.APROVADA || 0}`);
-  L(`      pela leitura automática  ${automaticas}`);
   L(`    rejeitadas ............... ${porStatus.REJEITADA || 0}`);
   L(`    em análise ............... ${porStatus.EM_ANALISE || 0}`);
   if (porStatus.CANCELADA) L(`    canceladas ............... ${porStatus.CANCELADA}`);

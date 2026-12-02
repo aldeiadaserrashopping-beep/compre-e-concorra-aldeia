@@ -33,45 +33,22 @@ setInterval(() => {
   for (const [ip, arr] of hits) if (!arr.some(t => t > corte)) hits.delete(ip);
 }, 60000).unref();
 
-// ---------- Sessões admin (token assinado) ----------
-// O token carrega quem é e quando nasceu, e vem com uma assinatura feita com
-// a APP_KEY. Nada fica guardado em memória — foi o que derrubava a moderação a
-// cada publicação: o processo reiniciava, o Map esvaziava e todo mundo caía.
-// Agora o token sobrevive a restart e a deploy; o que o invalida é só o prazo.
+// ---------- Sessões admin (token em memória) ----------
+const sessoes = new Map();
 const VALIDADE_SESSAO = 8 * 3600 * 1000; // 8 horas
-
-const segredoSessao = () => crypto.createHash('sha256')
-  .update('sessao|' + (process.env.APP_KEY || '')).digest();
-
-const assinar = (dados) => crypto.createHmac('sha256', segredoSessao())
-  .update(dados).digest('base64url');
-
 function novaSessao(usuario, perfil) {
-  // nonce para dois logins seguidos não gerarem o mesmo token
-  const corpo = Buffer.from(JSON.stringify({
-    u: usuario, p: perfil, t: Date.now(), n: crypto.randomBytes(8).toString('hex'),
-  })).toString('base64url');
-  return corpo + '.' + assinar(corpo);
+  const t = crypto.randomBytes(32).toString('hex');
+  sessoes.set(t, { usuario, perfil, criadoEm: Date.now() });
+  return t;
 }
-
 // Token pelo cabeçalho Authorization ou, para downloads (<a href>), pela query ?token=
 function auth(req, url) {
-  const token = (req.headers['authorization'] || '').replace('Bearer ', '')
+  const t = (req.headers['authorization'] || '').replace('Bearer ', '')
     || (url && url.searchParams.get('token')) || '';
-  const [corpo, assinatura] = token.split('.');
-  if (!corpo || !assinatura) return null;
-
-  // Comparação em tempo constante: evita descobrir a assinatura por tentativa.
-  const esperada = Buffer.from(assinar(corpo));
-  const recebida = Buffer.from(assinatura);
-  if (esperada.length !== recebida.length) return null;
-  if (!crypto.timingSafeEqual(esperada, recebida)) return null;
-
-  let d;
-  try { d = JSON.parse(Buffer.from(corpo, 'base64url').toString('utf8')); }
-  catch { return null; }
-  if (!d.t || Date.now() - d.t > VALIDADE_SESSAO) return null;
-  return { usuario: d.u, perfil: d.p, criadoEm: d.t };
+  const s = sessoes.get(t);
+  if (!s) return null;
+  if (Date.now() - s.criadoEm > VALIDADE_SESSAO) { sessoes.delete(t); return null; }
+  return s;
 }
 
 function send(res, code, obj) {
@@ -385,6 +362,12 @@ const server = http.createServer(async (req, res) => {
           modalidade: campanha.modalidade,
           campanha: campanha.nome,
           notas: notas.length, notasPorStatus: porStatus,
+          // Duas coisas diferentes, que antes vinham num número só:
+          //   comprasComprovadas = tudo que foi aprovado nesta campanha. Quem
+          //     gastou R$500 entra com R$500, e quem ainda não atingiu a meta
+          //     também conta. É o piso da compra que a promoção comprovou.
+          //   valorEmBrindes = a parte que de fato virou direito a panettone,
+          //     ou seja, a meta vezes quem qualificou.
           valorValidado: core.fromCents(notas.filter(n => n.status === 'APROVADA').reduce((t, n) => t + n.valorElegivelCents, 0)),
           participantes: pc[0].c,
           cadastrosPlataforma: (await store.listarParticipantes(null)).length,
@@ -471,37 +454,6 @@ const server = http.createServer(async (req, res) => {
           catch (e) { saida.push({ id: n.id, erro: e.message }); }
         }
         return send(res, 200, { analisadas: saida.length, resultado: saida });
-      }
-
-      // Simulação da leitura: roda os leitores nas notas JÁ aprovadas e mostra
-      // o que teriam achado, sem gravar nem alterar nada. Como essas notas já
-      // passaram por conferência humana, serve para medir a taxa de acerto.
-      if (req.method === 'POST' && p === '/api/v1/admin/leitura/simular') {
-        const d = await body(req);
-        const limite = Math.min(parseInt(d.limite, 10) || 5, 20);
-        const ocr = require('./ocr');
-        const ia = require('./ocr-ia');
-        const alvo = (await store.listarNotas(null, CAMPANHA.id))
-          .filter(n => n.chaveNfe && n.status === 'APROVADA')
-          .sort((a, b) => new Date(b.criadoEm) - new Date(a.criadoEm))
-          .slice(0, limite);
-        const saida = [];
-        for (const n of alvo) {
-          const foto = await store.getFoto(n.id);
-          if (!foto) { saida.push({ id: n.id.slice(3, 11), erro: 'sem foto' }); continue; }
-          let leitura = ia.configurado() ? await ia.lerCupom(foto.bytes) : { ok: false, erro: 'IA desligada' };
-          const erroIa = leitura.ok ? null : leitura.erro;
-          if (!leitura.ok) leitura = await ocr.lerCupom(foto.bytes);
-          const v = ocr.conferir(leitura, n);
-          saida.push({ id: n.id.slice(3, 11), leitor: leitura.via || 'tesseract', erroIa,
-            ms: leitura.ms, informado: n.valorTotalCents, lido: v.valorLidoCents,
-            chave: v.chaveConfere, valor: v.valorConfere, aprovaria: v.aprova });
-        }
-        return send(res, 200, {
-          testadas: saida.length,
-          aprovariaSozinho: saida.filter(r => r.aprovaria).length,
-          resultado: saida,
-        });
       }
 
       // Campanhas existentes, para o seletor do painel.

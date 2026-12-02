@@ -44,10 +44,6 @@ const LANG_PATH = path.join(__dirname, 'node_modules', '@tesseract.js-data', 'po
 // tempo e a memória em mais de 10x sem perder a legibilidade do cupom, que é
 // texto grande e de alto contraste.
 const LARGURA_OCR = 1100;
-// Quando a primeira leitura não acha o valor, costuma ser foto tirada de longe:
-// o cupom ocupa um pedaço pequeno do quadro e o texto fica miúdo. Aí vale uma
-// segunda passada em resolução maior — mais lenta, mas só nos casos que falharam.
-const LARGURA_OCR_RETRY = 2000;
 
 let workerPromise = null;
 /** Um worker só, reaproveitado: subir um por nota esgotaria a memória. */
@@ -120,17 +116,16 @@ function distancia(a, b) {
 function linhaDeTotal(linha) {
   const limpa = linha.toLowerCase();
   if (/itens|itens\.|qtd/.test(limpa)) return false;
-  // "a pagar" é o que a pessoa efetivamente gastou: em cupom com desconto, o
-  // "valor total" vem antes do abatimento e é MAIOR do que a compra real.
-  if (/a\s*pagar/.test(limpa)) return 'pagar';
+  if (/pagar/.test(limpa)) return true;
   const palavras = limpa.split(/[^a-zà-ú]+/).filter((p) => p.length >= 4);
-  return palavras.some((p) => distancia(p, 'total') <= 2) ? 'total' : false;
+  return palavras.some((p) => distancia(p, 'total') <= 2);
 }
 
 // -------------------------------------------------------------- a chave
 /** Chave de 44 dígitos impressa no cupom, normalmente em 11 grupos de 4. */
 function chaveNoTexto(texto) {
   const normalizado = texto.split('').map((c) => CONFUSOES[c] ?? c).join('');
+  // Junta sequências de dígitos separadas por espaço e procura 44 seguidos.
   const compacto = normalizado.replace(/[^\d\s]/g, ' ').replace(/\s+/g, ' ');
   const candidatos = [];
   const blocos = compacto.split(' ');
@@ -147,60 +142,37 @@ function chaveNoTexto(texto) {
  * Lê a foto e devolve o que achou. Nunca lança: erro vira { ok: false }, e
  * quem chamou manda a nota para a fila humana.
  */
-async function umaPassada(buffer, largura) {
-  const img = await Jimp.read(buffer);
-  img.greyscale();
-  if (img.width > largura) img.resize({ w: largura });
-  img.contrast(0.3);
-  const png = await img.getBuffer('image/png');
-  const worker = await obterWorker();
-  const { data } = await worker.recognize(png);
-  return data;
-}
-
-/** Interpreta o texto lido: valor de referência, demais valores e chaves. */
-function interpretar(texto) {
-  const pagar = [], total = [], todos = [];
-  for (const linha of texto.split('\n')) {
-    const v = valoresNaLinha(linha);
-    if (!v.length) continue;
-    todos.push(...v);
-    const tipo = linhaDeTotal(linha);
-    if (tipo === 'pagar') pagar.push(Math.max(...v));
-    else if (tipo === 'total') total.push(Math.max(...v));
-  }
-  // Regra: havendo "a pagar", é ele que vale — é o que saiu do bolso. Só na
-  // ausência dele usamos o "valor total".
-  const referencia = pagar.length ? Math.max(...pagar)
-    : (total.length ? Math.max(...total) : null);
-  return {
-    totalRotuladoCents: referencia,
-    rotulo: pagar.length ? 'a pagar' : (total.length ? 'valor total' : null),
-    valoresCents: [...new Set(todos)].sort((a, b) => a - b),
-    chavesLidas: chaveNoTexto(texto),
-  };
-}
-
 async function lerCupom(buffer) {
   const t0 = Date.now();
   try {
-    let data = await umaPassada(buffer, LARGURA_OCR);
-    let lido = interpretar(data.text || '');
-    let passadas = 1;
+    const img = await Jimp.read(buffer);
+    img.greyscale();
+    if (img.width > LARGURA_OCR) img.resize({ w: LARGURA_OCR });
+    img.contrast(0.3);
+    const png = await img.getBuffer('image/png');
 
-    // Segunda tentativa, maior, quando faltou o valor OU a chave: quase sempre
-    // é foto distante, e a resolução extra resolve.
-    if (lido.totalRotuladoCents === null || !lido.chavesLidas.length) {
-      const data2 = await umaPassada(buffer, LARGURA_OCR_RETRY);
-      const lido2 = interpretar(data2.text || '');
-      passadas = 2;
-      if (lido2.totalRotuladoCents !== null || lido2.chavesLidas.length > lido.chavesLidas.length) {
-        data = data2; lido = lido2;
-      }
+    const worker = await obterWorker();
+    const { data } = await worker.recognize(png);
+    const texto = data.text || '';
+
+    const linhas = texto.split('\n');
+    const totais = [];
+    const todos = [];
+    for (const linha of linhas) {
+      const v = valoresNaLinha(linha);
+      todos.push(...v);
+      if (v.length && linhaDeTotal(linha)) totais.push(Math.max(...v));
     }
 
-    return { ok: true, ms: Date.now() - t0, passadas,
-             confianca: data.confidence, texto: data.text || '', ...lido };
+    return {
+      ok: true,
+      ms: Date.now() - t0,
+      totalRotuladoCents: totais.length ? Math.max(...totais) : null,
+      valoresCents: [...new Set(todos)].sort((a, b) => a - b),
+      chavesLidas: chaveNoTexto(texto),
+      confianca: data.confidence,
+      texto,
+    };
   } catch (e) {
     return { ok: false, erro: e.message, ms: Date.now() - t0 };
   }
@@ -208,6 +180,10 @@ async function lerCupom(buffer) {
 
 /**
  * Confere a leitura contra o que foi cadastrado.
+ *
+ * @param {object} leitura   saída de lerCupom
+ * @param {object} nota      { chaveNfe, valorTotalCents }
+ * @returns {{aprova:boolean, motivo:string, chaveConfere:boolean, valorConfere:boolean}}
  */
 function conferir(leitura, nota) {
   const base = { aprova: false, chaveConfere: false, valorConfere: false,
@@ -230,4 +206,4 @@ function conferir(leitura, nota) {
   return { ...base, aprova: true, motivo: 'chave e valor conferem com a foto' };
 }
 
-module.exports = { lerCupom, conferir, encerrar, paraCentavos, linhaDeTotal, chaveNoTexto, interpretar };
+module.exports = { lerCupom, conferir, encerrar, paraCentavos, linhaDeTotal, chaveNoTexto };
