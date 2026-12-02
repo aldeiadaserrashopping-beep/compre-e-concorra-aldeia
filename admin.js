@@ -173,11 +173,29 @@ const ROTULOS = { EM_ANALISE: 'Em análise', APROVADA: 'Aprovada',
                   REJEITADA: 'Rejeitada', CANCELADA: 'Cancelada' };
 const rotuloStatus = (s) => ROTULOS[s] || String(s).replace('_', ' ');
 
+/**
+ * Link para a nota na SEFAZ.
+ *
+ * O servidor da campanha fica fora do Brasil e a SEFAZ-ES não aceita conexão
+ * dele — por isso a conferência automática não é possível. Mas o computador de
+ * quem modera está aqui, e abre a página normalmente. Então o link faz o que o
+ * servidor não consegue: mostra o valor OFICIAL da nota, do jeito que a loja
+ * declarou, em vez de obrigar a decifrar o valor na foto.
+ *
+ * Só aparece quando a nota entrou por leitura do QR; quem digitou a chave não
+ * deixou o endereço autenticado, e sem ele a SEFAZ exige CAPTCHA.
+ */
+function linkSefaz(n) {
+  if (!n.qrTexto) return '';
+  return ` · <a href="${n.qrTexto}" target="_blank" rel="noopener"
+    title="Abre a nota no site da SEFAZ para conferir o valor oficial">conferir na SEFAZ</a>`;
+}
+
 function tabelaNotas(notas) {
   if (!notas.length) return '<small class="help">Nenhuma nota ainda.</small>';
   return '<table><tr><th>Participante</th><th>Origem</th><th>CNPJ</th><th>Evidência</th><th>Valor válido</th><th>Status</th><th>Ações</th></tr>' +
     notas.map(n => `<tr><td><b>${n.participanteNome || '—'}</b><br><small class="help">${n.participanteCpf || ''}</small></td><td>${n.origem || '-'}</td><td>${n.cnpjEmitente || '-'}</td>
-      <td>${n.fotoUrl ? `<a href="${n.fotoUrl}?token=${TOKEN}" target="_blank">ver foto</a>` : '-'}</td>
+      <td>${n.fotoUrl ? `<a href="${n.fotoUrl}?token=${TOKEN}" target="_blank">ver foto</a>` : '-'}${linkSefaz(n)}</td>
       <td>${money((n.valorElegivelCents || 0) / 100)}</td>
       <td><span class="chip ${n.status}">${rotuloStatus(n.status)}</span>${n.motivoRejeicao ? '<br><small class="help">' + n.motivoRejeicao + '</small>' : ''}</td>
       <td>${n.status === 'EM_ANALISE' ? `<button class="btn sm" onclick="aprovar('${n.id}')">Aprovar</button> <button class="btn ghost sm" onclick="rejeitar('${n.id}')">Rejeitar</button>` : ''}${n.status === 'APROVADA' ? `<button class="btn ghost sm" onclick="cancelar('${n.id}')">Cancelar</button>` : ''}</td>
