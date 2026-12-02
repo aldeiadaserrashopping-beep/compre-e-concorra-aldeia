@@ -53,4 +53,42 @@ async function avisarNotaPendente(pendentes) {
   }
 }
 
-module.exports = { avisarNotaPendente, configurado };
+/** Transporte único, montado a partir das variáveis do ambiente. */
+function transporte() {
+  const porta = parseInt(process.env.SMTP_PORT || '587', 10);
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: porta,
+    // 465 é SSL direto; 587 começa em claro e sobe para TLS (STARTTLS).
+    secure: porta === 465,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_SENHA },
+  });
+}
+
+/**
+ * Envio de texto simples, para o relatório diário.
+ * Diferente do aviso de moderação, aqui o erro NÃO é engolido: se o fechamento
+ * do dia não sair, quem pediu precisa saber, senão a ausência do e-mail seria
+ * confundida com "dia sem movimento".
+ */
+async function enviarTexto({ para, assunto, texto }) {
+  if (!configurado())
+    throw new Error('SMTP não configurado: faltam SMTP_HOST, SMTP_USER ou SMTP_SENHA.');
+  const destino = Array.isArray(para) ? para.join(', ') : para;
+  const info = await transporte().sendMail({
+    from: `"Aldeia Premia" <${process.env.SMTP_USER}>`,
+    to: destino, subject: assunto, text: texto,
+  });
+  return { aceitos: info.accepted, recusados: info.rejected, id: info.messageId };
+}
+
+/** Testa a conexão com o servidor de e-mail, sem mandar mensagem nenhuma. */
+async function testarConexao() {
+  if (!configurado())
+    throw new Error('SMTP não configurado: faltam SMTP_HOST, SMTP_USER ou SMTP_SENHA.');
+  await transporte().verify();
+  return { ok: true, host: process.env.SMTP_HOST, porta: process.env.SMTP_PORT || '587',
+           usuario: process.env.SMTP_USER };
+}
+
+module.exports = { avisarNotaPendente, configurado, enviarTexto, testarConexao };
