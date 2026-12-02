@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node test.js",
-    "test:integracao": "node test-integracao.js"
+    "test:integracao": "node test-integracao.js",
+    "test:sefaz": "node test-sefaz.js"
   },
   "engines": {
     "node": ">=18"
@@ -14,7 +15,10 @@
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
+    "@tesseract.js-data/por": "1.0.0",
+    "jimp": "2.2.2",
     "nodemailer": "^6.10.1",
-    "pg": "^8.22.0"
+    "pg": "^8.22.0",
+    "tesseract.js": "7.0.0"
   }
 }
