@@ -13,10 +13,41 @@ const api = async (url, method = 'GET', body) => {
   return d;
 };
 
+/**
+ * Guarda o token na aba (sessionStorage), para que atualizar a página não
+ * derrube quem está moderando. Some quando a aba fecha, e o token em si já
+ * expira em 8 horas pela assinatura. Não usamos localStorage de propósito:
+ * credencial de administração não deve sobreviver ao fechar do navegador.
+ */
+function guardarToken(t) {
+  TOKEN = t;
+  try { sessionStorage.setItem('aldeia_tok', t); } catch { /* aba anônima: segue sem guardar */ }
+}
+
+/** Reabre o painel se o token da aba ainda for válido. */
+async function retomarSessao() {
+  let t = null;
+  try { t = sessionStorage.getItem('aldeia_tok'); } catch { /* sem storage */ }
+  if (!t) return;
+  TOKEN = t;
+  try {
+    await api('/api/v1/admin/dashboard');   // token velho devolve 401 e cai no catch
+    $('login').classList.add('hidden'); $('painel').classList.remove('hidden');
+    $('a-export').href = `/api/v1/admin/export/participantes.csv?token=${TOKEN}`;
+    $('a-scpc').href = `/api/v1/admin/export/lista-participantes-scpc.csv?token=${TOKEN}`;
+    await carregarCampanhas();
+    dash(); listarNotas(); verBaixas();
+  } catch {
+    TOKEN = null;
+    try { sessionStorage.removeItem('aldeia_tok'); } catch { /* sem storage */ }
+  }
+}
+document.addEventListener('DOMContentLoaded', retomarSessao);
+
 async function adminLogin() {
   try {
     const r = await api('/api/v1/admin/login', 'POST', { email: $('a-email').value, senha: $('a-senha').value });
-    TOKEN = r.token;
+    guardarToken(r.token);
     $('login').classList.add('hidden'); $('painel').classList.remove('hidden');
     $('a-export').href = `/api/v1/admin/export/participantes.csv?token=${TOKEN}`;
     $('a-scpc').href = `/api/v1/admin/export/lista-participantes-scpc.csv?token=${TOKEN}`;
