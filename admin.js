@@ -1,8 +1,7 @@
 'use strict';
 let TOKEN = null;
 const $ = (id) => document.getElementById(id);
-const money = (v) => Number(v).toLocaleString('pt-BR',
-  { style: 'currency', currency: 'BRL' });  // R$ 13.456,78 — com separador de milhar
+const money = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
 const msg = (id, t, ok) => { $(id).innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${t}</div>`; };
 const api = async (url, method = 'GET', body) => {
   const h = { 'Content-Type': 'application/json' };
@@ -55,7 +54,19 @@ async function sondarSefaz() {
   box.innerHTML = '<div class="msg">Consultando a SEFAZ…</div>';
   try {
     const r = await api('/api/v1/admin/sefaz/sonda', 'POST', { qr });
-    if (r.erro) { box.innerHTML = `<div class="msg err">A consulta não foi concluída: ${r.erro}</div>`; return; }
+    // Quando falha, o diagnóstico de rede diz ONDE falhou — é o que separa
+    // "SEFAZ lenta agora" de "SEFAZ não atende nosso servidor".
+    const rede = r.rede ? (() => {
+      const d = r.rede;
+      const linhas = [['Nome resolve (DNS)', d.dns && d.dns.ok ? `sim — ${d.dns.ip} em ${d.dns.ms}ms` : `NÃO — ${(d.dns||{}).erro}`]];
+      for (const p of Object.keys(d.portas || {}))
+        linhas.push([`Conexão na porta ${p}`, d.portas[p].ok ? `aceita em ${d.portas[p].ms}ms` : `recusada — ${d.portas[p].erro} (${d.portas[p].ms}ms)`]);
+      return '<table>' + linhas.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('') + '</table>';
+    })() : '';
+    if (r.erro) {
+      box.innerHTML = `<div class="msg err">A consulta não foi concluída: ${r.erro}</div>` + rede;
+      return;
+    }
     if (r.naoEncontrada) { box.innerHTML = '<div class="msg err">A SEFAZ não encontrou esta nota.</div>'; return; }
     const linhas = [
       ['Valor na SEFAZ', r.valorCents ? brl(r.valorCents) : '— não foi possível ler —'],
@@ -68,7 +79,7 @@ async function sondarSefaz() {
       `<div class="msg ${r.valorCents ? 'ok' : 'err'}">${r.valorCents
         ? 'A SEFAZ respondeu e o valor foi lido.'
         : 'A SEFAZ respondeu, mas o valor não foi localizado na página.'}</div>` +
-      '<table>' + linhas.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('') + '</table>' +
+      '<table>' + linhas.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('') + '</table>' + rede +
       (r.trechos && r.trechos.length
         ? `<details style="margin-top:10px"><summary><small class="help">Trechos da página (para ajuste técnico)</small></summary>
            <pre style="white-space:pre-wrap;font-size:12px;color:var(--suave)">${
@@ -174,29 +185,11 @@ const ROTULOS = { EM_ANALISE: 'Em análise', APROVADA: 'Aprovada',
                   REJEITADA: 'Rejeitada', CANCELADA: 'Cancelada' };
 const rotuloStatus = (s) => ROTULOS[s] || String(s).replace('_', ' ');
 
-/**
- * Link para a nota na SEFAZ.
- *
- * O servidor da campanha fica fora do Brasil e a SEFAZ-ES não aceita conexão
- * dele — por isso a conferência automática não é possível. Mas o computador de
- * quem modera está aqui, e abre a página normalmente. Então o link faz o que o
- * servidor não consegue: mostra o valor OFICIAL da nota, do jeito que a loja
- * declarou, em vez de obrigar a decifrar o valor na foto.
- *
- * Só aparece quando a nota entrou por leitura do QR; quem digitou a chave não
- * deixou o endereço autenticado, e sem ele a SEFAZ exige CAPTCHA.
- */
-function linkSefaz(n) {
-  if (!n.qrTexto) return '';
-  return ` · <a href="${n.qrTexto}" target="_blank" rel="noopener"
-    title="Abre a nota no site da SEFAZ para conferir o valor oficial">conferir na SEFAZ</a>`;
-}
-
 function tabelaNotas(notas) {
   if (!notas.length) return '<small class="help">Nenhuma nota ainda.</small>';
   return '<table><tr><th>Participante</th><th>Origem</th><th>CNPJ</th><th>Evidência</th><th>Valor válido</th><th>Status</th><th>Ações</th></tr>' +
     notas.map(n => `<tr><td><b>${n.participanteNome || '—'}</b><br><small class="help">${n.participanteCpf || ''}</small></td><td>${n.origem || '-'}</td><td>${n.cnpjEmitente || '-'}</td>
-      <td>${n.fotoUrl ? `<a href="${n.fotoUrl}?token=${TOKEN}" target="_blank">ver foto</a>` : '-'}${linkSefaz(n)}</td>
+      <td>${n.fotoUrl ? `<a href="${n.fotoUrl}?token=${TOKEN}" target="_blank">ver foto</a>` : '-'}</td>
       <td>${money((n.valorElegivelCents || 0) / 100)}</td>
       <td><span class="chip ${n.status}">${rotuloStatus(n.status)}</span>${n.motivoRejeicao ? '<br><small class="help">' + n.motivoRejeicao + '</small>' : ''}</td>
       <td>${n.status === 'EM_ANALISE' ? `<button class="btn sm" onclick="aprovar('${n.id}')">Aprovar</button> <button class="btn ghost sm" onclick="rejeitar('${n.id}')">Rejeitar</button>` : ''}${n.status === 'APROVADA' ? `<button class="btn ghost sm" onclick="cancelar('${n.id}')">Cancelar</button>` : ''}</td>
