@@ -19,7 +19,7 @@
  * ----------------------
  * O texto do QR vem do participante, logo é entrada não confiável. Antes de
  * qualquer requisição:
- *   1. a URL precisa ser https e de host da lista branca da SEFAZ-ES;
+ *   1. a URL precisa ser http(s) e de host da lista branca da SEFAZ-ES;
  *   2. a chave dentro da URL precisa bater com a chave que já validamos;
  *   3. não seguimos redirecionamento para fora da lista branca;
  *   4. há limite de tempo e de tamanho de resposta.
@@ -33,6 +33,7 @@
  * automação só pode ADIANTAR a aprovação, nunca inventar uma recusa.
  */
 const https = require('https');
+const http = require('http');
 const { URL } = require('url');
 const core = require('./core');
 
@@ -48,6 +49,9 @@ const HOSTS = new Set([
 const TIMEOUT_MS = 9000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
+
+/** Erros de rede (e só eles) justificam tentar de novo em http. */
+const falhaDeRede = (e) => ['E-SEFAZ-11', 'E-SEFAZ-12'].includes(e.codigo);
 
 /** Erro de negócio, no mesmo formato do resto do sistema. */
 function err(codigo, mensagem) {
@@ -68,7 +72,12 @@ function urlDeConsulta(qrTexto, chaveEsperada) {
   try { u = new URL(texto); }
   catch { throw err('E-SEFAZ-02', 'QR não contém uma URL de consulta'); }
 
-  if (u.protocol !== 'https:') throw err('E-SEFAZ-03', 'URL do QR não é https');
+  // O QR da NFC-e no ES é impresso com http://, não https. Aceitamos os dois,
+  // mas SEMPRE tentamos primeiro por https: em http qualquer um no caminho da
+  // rede poderia alterar o valor que a SEFAZ devolve — e é exatamente esse
+  // valor que vai aprovar a nota sozinho.
+  if (u.protocol !== 'https:' && u.protocol !== 'http:')
+    throw err('E-SEFAZ-03', `URL do QR não é http(s): ${u.protocol}`);
   if (!HOSTS.has(u.hostname.toLowerCase()))
     throw err('E-SEFAZ-04', `Host fora da SEFAZ-ES: ${u.hostname}`);
 
@@ -79,14 +88,18 @@ function urlDeConsulta(qrTexto, chaveEsperada) {
   if (chaveEsperada && chaveNaUrl !== String(chaveEsperada).replace(/\D/g, ''))
     throw err('E-SEFAZ-06', 'A chave do QR não é a chave da nota cadastrada');
 
-  return { url: u, chave: chaveNaUrl };
+  // URL segura (o que usamos) e a original do QR (reserva, se a SEFAZ não
+  // atender em https).
+  const segura = new URL(u.href); segura.protocol = 'https:';
+  return { url: segura, urlOriginal: u, chave: chaveNaUrl, eraHttp: u.protocol === 'http:' };
 }
 
 // -------------------------------------------------------------- a leitura
 /** GET simples, com limite de tempo, de tamanho e de redirecionamento. */
 function buscar(u, redirecionamentos = 0) {
+  const cliente = u.protocol === 'http:' ? http : https;
   return new Promise((resolve, reject) => {
-    const req = https.get(u, {
+    const req = cliente.get(u, {
       timeout: TIMEOUT_MS,
       headers: {
         // Identifica a origem da consulta. A SEFAZ é um serviço público de
@@ -105,7 +118,7 @@ function buscar(u, redirecionamentos = 0) {
         let destino;
         try { destino = new URL(headers.location, u); }
         catch { return reject(err('E-SEFAZ-08', 'redirecionamento inválido')); }
-        if (destino.protocol !== 'https:' || !HOSTS.has(destino.hostname.toLowerCase()))
+        if (!['https:', 'http:'].includes(destino.protocol) || !HOSTS.has(destino.hostname.toLowerCase()))
           return reject(err('E-SEFAZ-09', `redirecionamento para fora da SEFAZ: ${destino.hostname}`));
         return resolve(buscar(destino, redirecionamentos + 1));
       }
@@ -163,15 +176,11 @@ function paraCents(s) {
  * layout pode mudar, tentamos em ordem de confiança e só aceitamos se achar.
  */
 function extrairValorCents(html) {
-  const tentativas = [
-    // 1) marcação própria do total na página padrão da NFC-e
-    /class="[^"]*totalNumb\s+txtMax[^"]*"[^>]*>\s*R?\$?\s*([\d.]+,\d{2})/i,
-    // 2) rótulos, no texto já sem tags
-    null, null, null, null,
-  ];
-  const m1 = html.match(tentativas[0]);
+  // 1) marcação própria do total na página padrão da NFC-e
+  const m1 = html.match(/class="[^"]*totalNumb\s+txtMax[^"]*"[^>]*>\s*R?\$?\s*([\d.]+,\d{2})/i);
   if (m1) return { cents: paraCents(m1[1]), via: 'totalNumb' };
 
+  // 2) rótulos, no texto já sem tags
   const texto = semTags(html);
   const rotulos = [
     [/Valor\s+a\s+pagar\s*R?\$?\s*([\d.]+,\d{2})/i, 'valor a pagar'],
@@ -220,8 +229,6 @@ function naoEncontrada(html) {
 /**
  * Consulta a nota na SEFAZ-ES.
  *
- * @returns {Promise<{ok:boolean, motivo?:string, valorCents?:number,
- *   data?:string, cnpj?:string, via?:string, httpStatus?:number, tamanho?:number}>}
  * Nunca lança por falha de rede ou de leitura: devolve ok:false com o motivo,
  * para quem chamou mandar a nota para a fila humana.
  */
@@ -230,9 +237,16 @@ async function consultar(qrTexto, chaveEsperada) {
   try { alvo = urlDeConsulta(qrTexto, chaveEsperada); }
   catch (e) { return { ok: false, motivo: e.message, codigo: e.codigo }; }
 
-  let r;
+  let r, inseguro = false;
   try { r = await buscar(alvo.url); }
-  catch (e) { return { ok: false, motivo: e.message, codigo: e.codigo }; }
+  catch (e) {
+    // https não atendeu. Se o QR veio em http, tentamos por ali — mas marcamos
+    // a leitura como insegura, e quem aprova sozinho não aceita leitura insegura.
+    if (!(falhaDeRede(e) && alvo.eraHttp))
+      return { ok: false, motivo: e.message, codigo: e.codigo };
+    try { r = await buscar(alvo.urlOriginal); inseguro = true; }
+    catch (e2) { return { ok: false, motivo: e2.message, codigo: e2.codigo }; }
+  }
 
   if (r.statusCode !== 200)
     return { ok: false, motivo: `SEFAZ respondeu HTTP ${r.statusCode}`, httpStatus: r.statusCode };
@@ -247,7 +261,7 @@ async function consultar(qrTexto, chaveEsperada) {
     return { ok: false, motivo: 'não foi possível ler o valor na página da SEFAZ',
              codigo: 'E-SEFAZ-14', tamanho: r.tamanho, data, cnpj };
 
-  return { ok: true, valorCents: cents, data, cnpj, via,
+  return { ok: true, valorCents: cents, data, cnpj, via, inseguro,
            httpStatus: r.statusCode, tamanho: r.tamanho, chave: alvo.chave };
 }
 
@@ -266,7 +280,12 @@ async function sondar(qrTexto) {
 
   let r;
   try { r = await buscar(alvo.url); }
-  catch (e) { saida.erro = `${e.codigo}: ${e.message}`; return saida; }
+  catch (e) {
+    if (!(falhaDeRede(e) && alvo.eraHttp)) { saida.erro = `${e.codigo}: ${e.message}`; return saida; }
+    saida.avisoHttps = `https não atendeu (${e.message}); repetindo em http`;
+    try { r = await buscar(alvo.urlOriginal); saida.inseguro = true; }
+    catch (e2) { saida.erro = `${e2.codigo}: ${e2.message}`; return saida; }
+  }
 
   saida.httpStatus = r.statusCode;
   saida.tamanho = r.tamanho;
