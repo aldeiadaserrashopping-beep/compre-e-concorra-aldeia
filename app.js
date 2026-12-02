@@ -321,13 +321,17 @@ function analisarFoto(img) {
 }
 
 // -------- Tabela de notas (visão do participante) --------
+const ROTULOS = { EM_ANALISE: 'Em análise', APROVADA: 'Aprovada',
+                  REJEITADA: 'Rejeitada', CANCELADA: 'Cancelada' };
+const rotuloStatus = (s) => ROTULOS[s] || String(s).replace('_', ' ');
+
 function tabelaNotas(notas) {
   if (!notas.length) return '<small class="help">Nenhuma nota ainda.</small>';
   return '<table><tr><th>Data</th><th>Valor válido</th><th>Situação</th></tr>' +
     notas.map(n => `<tr>
       <td>${n.dataCompra ? dataBrCurta(n.dataCompra) : '—'}</td>
       <td>${money((n.valorElegivelCents || 0) / 100)}</td>
-      <td><span class="chip ${escaparTexto(n.status)}">${escaparTexto(n.status.replace('_', ' '))}</span>${
+      <td><span class="chip ${escaparTexto(n.status)}">${escaparTexto(rotuloStatus(n.status))}</span>${
         n.motivoRejeicao ? '<br><small class="help">' + escaparTexto(n.motivoRejeicao) + '</small>' : ''}</td>
     </tr>`).join('') + '</table>';
 }

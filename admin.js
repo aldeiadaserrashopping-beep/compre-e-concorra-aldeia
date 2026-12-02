@@ -103,13 +103,17 @@ async function verAuditoria() {
     r.registros.slice(-15).reverse().map(a => `<tr><td>${a.dataHora.slice(0, 19).replace('T', ' ')}</td><td>${a.entidade}</td><td>${a.acao}</td><td>${a.usuario}</td></tr>`).join('') + '</table>';
 }
 
+const ROTULOS = { EM_ANALISE: 'Em análise', APROVADA: 'Aprovada',
+                  REJEITADA: 'Rejeitada', CANCELADA: 'Cancelada' };
+const rotuloStatus = (s) => ROTULOS[s] || String(s).replace('_', ' ');
+
 function tabelaNotas(notas) {
   if (!notas.length) return '<small class="help">Nenhuma nota ainda.</small>';
   return '<table><tr><th>Participante</th><th>Origem</th><th>CNPJ</th><th>Evidência</th><th>Valor válido</th><th>Status</th><th>Ações</th></tr>' +
     notas.map(n => `<tr><td><b>${n.participanteNome || '—'}</b><br><small class="help">${n.participanteCpf || ''}</small></td><td>${n.origem || '-'}</td><td>${n.cnpjEmitente || '-'}</td>
       <td>${n.fotoUrl ? `<a href="${n.fotoUrl}?token=${TOKEN}" target="_blank">ver foto</a>` : '-'}</td>
       <td>${money((n.valorElegivelCents || 0) / 100)}</td>
-      <td><span class="chip ${n.status}">${n.status.replace('_', ' ')}</span>${n.motivoRejeicao ? '<br><small class="help">' + n.motivoRejeicao + '</small>' : ''}</td>
+      <td><span class="chip ${n.status}">${rotuloStatus(n.status)}</span>${n.motivoRejeicao ? '<br><small class="help">' + n.motivoRejeicao + '</small>' : ''}</td>
       <td>${n.status === 'EM_ANALISE' ? `<button class="btn sm" onclick="aprovar('${n.id}')">Aprovar</button> <button class="btn ghost sm" onclick="rejeitar('${n.id}')">Rejeitar</button>` : ''}${n.status === 'APROVADA' ? `<button class="btn ghost sm" onclick="cancelar('${n.id}')">Cancelar</button>` : ''}</td>
     </tr>`).join('') + '</table>';
 }
