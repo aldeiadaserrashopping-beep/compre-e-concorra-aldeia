@@ -35,8 +35,6 @@
 const https = require('https');
 const http = require('http');
 const { URL } = require('url');
-const net = require('net');
-const dns = require('dns').promises;
 const core = require('./core');
 
 // Hosts que a SEFAZ-ES usa para consulta de NFC-e. Qualquer outro é recusado
@@ -48,9 +46,7 @@ const HOSTS = new Set([
   'nfce.sefaz.es.gov.br',
 ]);
 
-// 20s, e não 9s: a consulta pública da SEFAZ é lenta em horário de pico, e um
-// tempo curto demais transformaria lentidão em nota jogada na fila humana.
-const TIMEOUT_MS = 20000;
+const TIMEOUT_MS = 9000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 
@@ -276,43 +272,12 @@ async function consultar(qrTexto, chaveEsperada) {
 }
 
 /**
- * Diagnóstico de rede até a SEFAZ. Responde a pergunta que o "não respondeu a
- * tempo" não responde: o nome resolve? a porta aceita conexão? Sem isto, a
- * diferença entre "SEFAZ lenta" e "SEFAZ não fala com servidor fora do Brasil"
- * fica no chute — e a decisão de hospedar em outro lugar depende dessa resposta.
- */
-async function diagnosticar(host = 'app.sefaz.es.gov.br') {
-  const d = { host };
-  const t0 = Date.now();
-  try {
-    const { address } = await dns.lookup(host);
-    d.dns = { ok: true, ip: address, ms: Date.now() - t0 };
-  } catch (e) {
-    d.dns = { ok: false, erro: e.message, ms: Date.now() - t0 };
-    return d;
-  }
-  d.portas = {};
-  for (const porta of [443, 80]) {
-    d.portas[porta] = await new Promise((resolve) => {
-      const ini = Date.now();
-      const s = net.connect({ host, port: porta });
-      s.setTimeout(8000);
-      s.on('connect', () => { s.destroy(); resolve({ ok: true, ms: Date.now() - ini }); });
-      s.on('timeout', () => { s.destroy(); resolve({ ok: false, erro: 'timeout', ms: Date.now() - ini }); });
-      s.on('error', (e) => { s.destroy(); resolve({ ok: false, erro: e.code || e.message, ms: Date.now() - ini }); });
-    });
-  }
-  return d;
-}
-
-/**
  * Modo sonda: igual a consultar(), mas devolve também um resumo do que veio,
  * para ajustar os padrões de leitura sem ficar adivinhando. Só o painel
  * administrativo chama isto, e nunca grava nada.
  */
 async function sondar(qrTexto) {
   const saida = { entrada: String(qrTexto || '').slice(0, 300) };
-  saida.rede = await diagnosticar();
   let alvo;
   try { alvo = urlDeConsulta(qrTexto, null); }
   catch (e) { saida.erro = `${e.codigo}: ${e.message}`; return saida; }
@@ -349,4 +314,4 @@ async function sondar(qrTexto) {
   return saida;
 }
 
-module.exports = { consultar, sondar, diagnosticar, urlDeConsulta, extrairValorCents, extrairData, extrairCnpj, HOSTS };
+module.exports = { consultar, sondar, urlDeConsulta, extrairValorCents, extrairData, extrairCnpj, HOSTS };
