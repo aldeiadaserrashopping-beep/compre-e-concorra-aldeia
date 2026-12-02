@@ -203,18 +203,33 @@ async function conferirFoto(notaId) {
   if (!foto) return { aprovou: false, motivo: 'sem foto' };
 
   const ocr = require('./ocr');
-  const leitura = await ocr.lerCupom(foto.bytes);
+  const ia = require('./ocr-ia');
+
+  // Dois leitores, em ordem de capacidade. O modelo de IA lê foto distante e
+  // cupom amassado, que é onde o Tesseract falha; o Tesseract é a reserva que
+  // não depende de rede nem de crédito. Se os dois falharem, vai para a fila
+  // humana — em nenhum caminho a nota é recusada por leitura.
+  let leitura = null;
+  if (ia.configurado()) {
+    leitura = await ia.lerCupom(foto.bytes);
+    if (!leitura.ok)
+      console.log('LEITURA IA falhou em', notaId, '->', leitura.erro, '| tentando Tesseract');
+  }
+  if (!leitura || !leitura.ok) leitura = await ocr.lerCupom(foto.bytes);
+
   const veredito = ocr.conferir(leitura, nota);
 
   console.log('LEITURA AUTOMATICA', notaId,
-    `| ${leitura.ms}ms | chave=${veredito.chaveConfere} valor=${veredito.valorConfere}`,
+    `| por=${leitura.via || 'tesseract'} ${leitura.ms}ms`,
+    `| chave=${veredito.chaveConfere} valor=${veredito.valorConfere}`,
     `| lido=${veredito.valorLidoCents} informado=${nota.valorTotalCents}`,
     `| ${veredito.aprova ? 'APROVA' : 'fila humana: ' + veredito.motivo}`);
 
   await store.auditar(null, {
     entidade: 'nota_fiscal', entidadeId: notaId, acao: 'LEITURA_AUTOMATICA',
     usuario: 'sistema',
-    valorNovo: { chaveConfere: veredito.chaveConfere, valorConfere: veredito.valorConfere,
+    valorNovo: { leitor: leitura.via || 'tesseract',
+                 chaveConfere: veredito.chaveConfere, valorConfere: veredito.valorConfere,
                  valorLidoCents: veredito.valorLidoCents, motivo: veredito.motivo,
                  ms: leitura.ms },
   });
