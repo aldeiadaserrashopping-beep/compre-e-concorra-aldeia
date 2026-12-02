@@ -1,7 +1,8 @@
 'use strict';
 let TOKEN = null, PID = null, FOTO_B64 = null;
 const $ = (id) => document.getElementById(id);
-const money = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+const money = (v) => Number(v).toLocaleString('pt-BR',
+  { style: 'currency', currency: 'BRL' });  // R$ 13.456,78 — com separador de milhar
 const msg = (id, t, ok) => { $(id).innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${t}</div>`; };
 
 const api = async (url, method = 'GET', body, token) => {
