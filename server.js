@@ -13,6 +13,7 @@ const svc = require('./service');
 const core = require('./core');
 const email = require('./email');
 const sefaz = require('./sefaz');
+const relatorio = require('./relatorio');
 const CAMPANHA = require('./campanha.config');
 
 const PORT = process.env.PORT || 3000;
@@ -74,6 +75,38 @@ function body(req) {
     let d = ''; req.on('data', c => { d += c; if (d.length > 15e6) req.destroy(); });
     req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch { reject(Object.assign(new Error('JSON inválido'), { publico: true, codigo: 'E-JSON' })); } });
   });
+}
+
+// ---------- fechamento diário por e-mail ----------
+const HORA_RELATORIO = process.env.RELATORIO_HORA || '19:30';
+const destinatariosRelatorio = () => String(process.env.RELATORIO_EMAIL
+  || 'marketing@shoppingaldeiadaserra.com.br,samara@shoppingaldeiadaserra.com.br')
+  .split(',').map(e => e.trim()).filter(Boolean);
+
+/**
+ * Agendador simples: confere a cada minuto se já é a hora em São Paulo.
+ * Sem biblioteca de cron de propósito — é uma tarefa só, e um setInterval que
+ * olha o relógio é mais fácil de auditar do que uma expressão cron.
+ * O controle "já enviei hoje" usa a data de São Paulo, não a do servidor (UTC),
+ * senão o envio das 19h30 cairia no dia seguinte do ponto de vista do código.
+ */
+let ultimoEnvioRelatorio = null;
+function agendarRelatorio() {
+  setInterval(async () => {
+    if (!email.configurado()) return;
+    const agora = new Date().toLocaleTimeString('pt-BR',
+      { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+    const hoje = relatorio.hojeSP();
+    if (agora !== HORA_RELATORIO || ultimoEnvioRelatorio === hoje) return;
+    ultimoEnvioRelatorio = hoje;
+    try {
+      const r = await relatorio.enviar(store, CAMPANHA, destinatariosRelatorio());
+      console.log('RELATORIO DIARIO enviado:', r.assunto);
+    } catch (e) {
+      console.error('RELATORIO DIARIO falhou:', e.message);
+      ultimoEnvioRelatorio = null;   // deixa tentar de novo no minuto seguinte
+    }
+  }, 60000);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -389,6 +422,34 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      // ---- e-mail e fechamento do dia ----
+      // Testa a conexão com o servidor de e-mail sem mandar mensagem nenhuma:
+      // serve para confirmar host, porta e senha antes de depender do envio.
+      if (req.method === 'POST' && p === '/api/v1/admin/email/teste') {
+        try { return send(res, 200, await email.testarConexao()); }
+        catch (e) { return send(res, 200, { ok: false, erro: e.message }); }
+      }
+      // Monta o fechamento e devolve o texto, sem enviar. Para conferir.
+      if (req.method === 'GET' && p === '/api/v1/admin/relatorio') {
+        return send(res, 200, await relatorio.montar(store, CAMPANHA));
+      }
+      // Monta e envia agora, para os destinatários configurados.
+      if (req.method === 'POST' && p === '/api/v1/admin/relatorio/enviar') {
+        const r = await relatorio.enviar(store, CAMPANHA, destinatariosRelatorio());
+        return send(res, 200, { enviado: true, assunto: r.assunto, para: destinatariosRelatorio() });
+      }
+      // Roda a leitura automática nas notas que ainda estão em análise.
+      if (req.method === 'POST' && p === '/api/v1/admin/leitura/pendentes') {
+        const pend = (await store.listarNotas(null, CAMPANHA.id))
+          .filter(n => n.status === 'EM_ANALISE');
+        const saida = [];
+        for (const n of pend) {
+          try { saida.push({ id: n.id, ...(await svc.conferirFoto(n.id)) }); }
+          catch (e) { saida.push({ id: n.id, erro: e.message }); }
+        }
+        return send(res, 200, { analisadas: saida.length, resultado: saida });
+      }
+
       // Campanhas existentes, para o seletor do painel.
       if (req.method === 'GET' && p === '/api/v1/admin/campanhas') {
         return send(res, 200, { atual: CAMPANHA.id, campanhas: await store.listarCampanhas() });
@@ -541,11 +602,16 @@ async function subir() {
   // Correções pontuais (idempotentes). Nunca derrubam o boot.
   try { await require('./migracoes')(store); }
   catch (e) { console.error('Migração pontual falhou (sistema sobe mesmo assim):', e.message); }
+  agendarRelatorio();
   server.listen(PORT, '0.0.0.0', () => {
     console.log('\n  ╔══════════════════════════════════════════════════════╗');
     console.log('  ║   Aldeia Premia · Shopping Aldeia da Serra            ║');
     console.log('  ╚══════════════════════════════════════════════════════╝\n');
     console.log(`  Portal:   http://localhost:${PORT}`);
+    console.log(`  Relatório: ${email.configurado()
+      ? destinatariosRelatorio().join(', ') + ' às ' + HORA_RELATORIO + 'h'
+      : 'desligado (faltam variáveis SMTP_*)'}`);
+    console.log(`  Leitura automática da foto: ${svc.leituraLigada() ? 'ligada' : 'DESLIGADA'}`);
     console.log(`  Painel:   http://localhost:${PORT}${process.env.ADMIN_PATH || '/gestao-8k42vx'}`);
     console.log(`  Balcão:   http://localhost:${PORT}${process.env.BALCAO_PATH || '/retirada-n7p2'}`);
     console.log(`  Banco:    conectado`);
