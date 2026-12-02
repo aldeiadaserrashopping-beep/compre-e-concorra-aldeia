@@ -20,7 +20,7 @@ async function adminLogin() {
     $('a-export').href = `/api/v1/admin/export/participantes.csv?token=${TOKEN}`;
     $('a-scpc').href = `/api/v1/admin/export/lista-participantes-scpc.csv?token=${TOKEN}`;
     await carregarCampanhas();
-    dash(); listarNotas();
+    dash(); listarNotas(); verBaixas();
   } catch (e) { msg('a-msg', e.message, false); }
 }
 
@@ -43,6 +43,37 @@ async function dash() {
   }
   $('a-kpis').innerHTML = base +
     metric('Números ativos', d.numerosAtivos) + metric('Inutilizados', d.numerosInutilizados);
+}
+
+// -------- Controle de estoque de brindes --------
+async function verBaixas() {
+  try {
+    const r = await api('/api/v1/admin/estoque/baixas');
+    const e = r.estoque || {};
+    $('a-estoque-resumo').innerHTML =
+      `<div class="kpis" style="margin-bottom:14px">${
+        metric('Total publicado', e.total) +
+        metric('Entregues no balcão', e.retirados) +
+        metric('Baixas administrativas', e.baixas) +
+        metric('Disponíveis', e.disponiveis)}</div>`;
+    $('a-baixas').innerHTML = r.baixas.length
+      ? '<table><tr><th>Data</th><th>Qtd.</th><th>Motivo</th><th>Registrado por</th></tr>' +
+        r.baixas.map(b => `<tr><td>${String(b.dataHora).slice(0, 10).split('-').reverse().join('/')}</td>
+          <td>${b.quantidade}</td><td>${b.motivo}</td><td>${b.usuario}</td></tr>`).join('') + '</table>'
+      : '<small class="help">Nenhuma baixa registrada.</small>';
+  } catch (e) { $('a-baixa-msg').innerHTML = `<div class="msg err">${e.message}</div>`; }
+}
+
+async function darBaixa() {
+  const quantidade = parseInt($('bx-qtd').value, 10) || 0;
+  const motivo = $('bx-motivo').value.trim();
+  if (!confirm(`Dar baixa de ${quantidade} brinde(s)?\n\nMotivo: ${motivo}\n\nA saída não pode ser desfeita pelo painel.`)) return;
+  try {
+    const r = await api('/api/v1/admin/estoque/baixa', 'POST', { quantidade, motivo });
+    $('a-baixa-msg').innerHTML = `<div class="msg ok">Baixa registrada. Restam ${r.estoque.disponiveis} unidade(s).</div>`;
+    $('bx-motivo').value = ''; $('bx-qtd').value = 1;
+    verBaixas(); dash();
+  } catch (e) { $('a-baixa-msg').innerHTML = `<div class="msg err">${e.message}</div>`; }
 }
 
 // -------- Seletor de campanha --------

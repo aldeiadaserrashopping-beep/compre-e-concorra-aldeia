@@ -646,16 +646,60 @@ async function contarBrindes(campanhaId) {
   const { rows } = await pool.query(
     `SELECT
        (SELECT estoque_total FROM campanha WHERE id = $1)                                             AS total,
+       (SELECT COALESCE(sum(quantidade),0)::int FROM baixa_estoque WHERE campanha_id = $1)            AS baixas,
        count(*) FILTER (WHERE status = 'RETIRADO')::int                                               AS retirados,
        count(*) FILTER (WHERE status = 'QUALIFICADO')::int                                            AS aguardando
      FROM brinde_direito WHERE campanha_id = $1`, [campanhaId]);
   const r = rows[0] || {};
   const total = r.total || 0;
   const retirados = r.retirados || 0;
+  const baixas = r.baixas || 0;
   return {
-    total, retirados, aguardando: r.aguardando || 0,
-    disponiveis: Math.max(0, total - retirados),
+    total, retirados, baixas, aguardando: r.aguardando || 0,
+    // As baixas administrativas saíram fisicamente da caixa: precisam entrar na
+    // conta, senão o último cliente chega e não encontra brinde.
+    disponiveis: Math.max(0, total - retirados - baixas),
   };
+}
+
+/**
+ * Registra saída de brinde sem participante (divulgação, influenciador, unidade
+ * danificada). Trava a campanha na mesma transação que a entrega no balcão usa,
+ * para que uma baixa e uma retirada simultâneas não furem o estoque juntas.
+ */
+async function registrarBaixaEstoque({ campanhaId, quantidade, motivo, usuario, ip }) {
+  return tx(async (cli) => {
+    const { estoqueTotal, entregues } = await reservarEstoque(cli, campanhaId);
+    const { rows: b } = await cli.query(
+      'SELECT COALESCE(sum(quantidade),0)::int AS q FROM baixa_estoque WHERE campanha_id = $1',
+      [campanhaId]);
+    const jaBaixado = b[0].q;
+    const disponiveis = estoqueTotal - entregues - jaBaixado;
+    if (quantidade > disponiveis) {
+      const e = new Error(`Só há ${disponiveis} unidade(s) disponível(is) para baixa.`);
+      e.publico = true; e.codigo = 'E-BAIXA-01'; throw e;
+    }
+    const id = novoId('BX');
+    await cli.query(
+      `INSERT INTO baixa_estoque (id,campanha_id,quantidade,motivo,usuario)
+       VALUES ($1,$2,$3,$4,$5)`, [id, campanhaId, quantidade, motivo, usuario]);
+    await auditar(cli, {
+      entidade: 'baixa_estoque', entidadeId: id, acao: 'BAIXA_ADMINISTRATIVA',
+      usuario, ip,
+      valorNovo: { quantidade, motivo, estoqueTotal, entregues, baixasAnteriores: jaBaixado,
+                   disponiveisDepois: disponiveis - quantidade },
+    });
+    return { id, quantidade, motivo, disponiveis: disponiveis - quantidade };
+  });
+}
+
+async function listarBaixasEstoque(campanhaId) {
+  const { rows } = await pool.query(
+    'SELECT * FROM baixa_estoque WHERE campanha_id = $1 ORDER BY data_hora DESC', [campanhaId]);
+  return rows.map(r => ({
+    id: r.id, quantidade: r.quantidade, motivo: r.motivo,
+    usuario: r.usuario, dataHora: r.data_hora,
+  }));
 }
 
 async function listarDireitos(campanhaId, status) {
@@ -708,6 +752,7 @@ module.exports = {
   criarSorteio, criarGanhador,
   getParticipacao, salvarParticipacao,
   getDireito, criarDireito, mudarStatusDireito, reservarEstoque, contarBrindes, listarDireitos,
+  registrarBaixaEstoque, listarBaixasEstoque,
   getUsuarioPorEmail, listaSCPC,
   auditar, verificarAuditoria, listarAuditoria, verificarNumeros,
   cifra, decifra, hashSenha, conferirSenha,

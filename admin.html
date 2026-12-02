@@ -91,6 +91,22 @@
   <div id="painel" class="hidden">
     <div class="card"><h2>Visão geral</h2><div class="kpis" id="a-kpis"></div></div>
 
+    <div class="card" id="card-estoque">
+      <h2>Estoque de brindes</h2>
+      <p class="hint">Baixa para saídas sem participante: divulgação, influenciador, unidade danificada.
+         O total de 300 unidades publicado no regulamento não muda — a saída fica registrada com o motivo.</p>
+      <div id="a-estoque-resumo"></div>
+      <div class="row" style="align-items:flex-end">
+        <div style="max-width:120px"><label for="bx-qtd">Quantidade</label>
+          <input id="bx-qtd" type="number" min="1" value="1"></div>
+        <div style="flex:2;min-width:240px"><label for="bx-motivo">Motivo</label>
+          <input id="bx-motivo" placeholder="Ex.: divulgação — influenciadora @fulana"></div>
+        <div><button class="btn" onclick="darBaixa()">Registrar baixa</button></div>
+      </div>
+      <div id="a-baixa-msg"></div>
+      <div id="a-baixas"></div>
+    </div>
+
     <div class="card"><h2>Moderação de notas</h2>
       <p class="hint" id="a-notas-hint">Aprovar libera o brinde automaticamente quando o participante atinge o valor mínimo.</p>
       <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">

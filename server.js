@@ -343,6 +343,27 @@ const server = http.createServer(async (req, res) => {
           autorizadaSPA: !!campanha.numCertificadoSPA,
         });
       }
+      // Baixa de estoque sem participante: divulgação, influenciador, unidade
+      // danificada. Não mexe no estoque_total (o regulamento publicou 300) —
+      // entra como saída registrada e com motivo na trilha de auditoria.
+      if (req.method === 'POST' && p === '/api/v1/admin/estoque/baixa') {
+        const d = await body(req);
+        const quantidade = parseInt(d.quantidade, 10) || 0;
+        const motivo = String(d.motivo || '').trim();
+        if (quantidade < 1) throw pub('E-BAIXA-02', 'Informe uma quantidade de ao menos 1.');
+        if (motivo.length < 5) throw pub('E-BAIXA-03', 'Descreva o motivo da baixa (mínimo 5 caracteres).');
+        const r = await store.registrarBaixaEstoque({
+          campanhaId: CAMPANHA.id, quantidade, motivo, usuario, ip,
+        });
+        return send(res, 200, { ...r, estoque: await store.contarBrindes(CAMPANHA.id) });
+      }
+      if (req.method === 'GET' && p === '/api/v1/admin/estoque/baixas') {
+        return send(res, 200, {
+          baixas: await store.listarBaixasEstoque(CAMPANHA.id),
+          estoque: await store.contarBrindes(CAMPANHA.id),
+        });
+      }
+
       // Campanhas existentes, para o seletor do painel.
       if (req.method === 'GET' && p === '/api/v1/admin/campanhas') {
         return send(res, 200, { atual: CAMPANHA.id, campanhas: await store.listarCampanhas() });

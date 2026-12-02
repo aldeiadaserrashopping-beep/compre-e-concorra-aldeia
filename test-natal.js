@@ -284,6 +284,26 @@ teste('Consulta por CPF devolve o que o balcão precisa', async () => {
   ok(c.brinde && c.brinde.includes('Panettone'), 'descrição do brinde ausente');
 });
 
+teste('Baixa administrativa reduz o disponível sem mexer no total publicado', async () => {
+  const antes = await store.contarBrindes(CAMPANHA.id);
+  await store.registrarBaixaEstoque({
+    campanhaId: CAMPANHA.id, quantidade: 2,
+    motivo: 'divulgação — teste', usuario: 'teste@aldeia', ip: '127.0.0.1' });
+  const dep = await store.contarBrindes(CAMPANHA.id);
+  ok(dep.total === antes.total, `total publicado mudou: ${antes.total} -> ${dep.total}`);
+  ok(dep.baixas === antes.baixas + 2, `baixas erradas: ${dep.baixas}`);
+  ok(dep.disponiveis === antes.disponiveis - 2, `disponíveis errados: ${dep.disponiveis}`);
+  const lista = await store.listarBaixasEstoque(CAMPANHA.id);
+  ok(lista.some(b => b.motivo === 'divulgação — teste'), 'baixa não apareceu no histórico');
+});
+
+teste('Baixa acima do disponível é recusada', async () => {
+  const e = await esperaErro(() => store.registrarBaixaEstoque({
+    campanhaId: CAMPANHA.id, quantidade: 100000,
+    motivo: 'tentativa inválida', usuario: 'teste@aldeia', ip: '127.0.0.1' }));
+  ok(e.codigo === 'E-BAIXA-01' || /estoque|dispon/i.test(e.message), `erro inesperado: ${e.codigo} ${e.message}`);
+});
+
 // ---------------------------------------------------------------- execução
 (async () => {
   await store.init(CAMPANHA);

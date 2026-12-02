@@ -303,3 +303,19 @@ CREATE TABLE IF NOT EXISTS brinde_historico (
   ip             TEXT,
   data_hora      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ------------------------------------------------- baixa administrativa
+-- Brindes que saem do estoque SEM participante: divulgação, influenciador,
+-- unidade danificada, amostra. Fica em tabela própria em vez de reduzir o
+-- estoque_total porque o regulamento publicou 300 unidades — esse número não
+-- pode mudar. Assim os 300 continuam prestando contas: X entregues a
+-- participantes + Y baixas administrativas + Z em estoque.
+CREATE TABLE IF NOT EXISTS baixa_estoque (
+  id          TEXT PRIMARY KEY,
+  campanha_id TEXT NOT NULL REFERENCES campanha(id) ON DELETE CASCADE,
+  quantidade  INT  NOT NULL CHECK (quantidade > 0),
+  motivo      TEXT NOT NULL,
+  usuario     TEXT NOT NULL,
+  data_hora   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_baixa_campanha ON baixa_estoque(campanha_id);
