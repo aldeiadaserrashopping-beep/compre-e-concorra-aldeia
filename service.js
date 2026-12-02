@@ -127,11 +127,20 @@ async function enviarNota(participanteId, nota, ip, userAgent) {
       qrTexto: nota.qrTexto || null,
     });
     const sha = await store.salvarFoto(cli, notaId, foto);
+    // A leitura da foto roda DEPOIS da transação, em segundo plano: ela leva
+    // segundos, e o participante não pode ficar esperando OCR para ver que a
+    // nota foi recebida.
+    notasParaLer.push(notaId);
     await store.auditar(cli, {
       entidade: 'nota_fiscal', entidadeId: notaId, acao: 'ENVIO', ip, userAgent,
       valorNovo: { status: 'EM_ANALISE', origem: chave ? 'QR/CHAVE' : 'FOTO', valorElegivelCents, fotoSha256: sha },
     });
     return await store.getNota(cli, notaId);
+  }).then((nota) => {
+    // Dispara a leitura da foto só depois que a nota está gravada e a resposta
+    // já pode seguir para o participante.
+    setImmediate(processarFila);
+    return nota;
   });
 }
 
@@ -144,6 +153,78 @@ function decodificarFoto(fotoBase64) {
   if (buffer.length > LIMITE_FOTO_BYTES)
     throw err('E-UP-02', 'A foto excede 6 MB. Tire a foto novamente com menos zoom.');
   return { mime: m[1].toLowerCase().replace('image/jpeg', 'image/jpeg'), buffer };
+}
+
+// ---------- LEITURA AUTOMÁTICA DA FOTO ----------
+/**
+ * Conferência automática do cupom, que substitui a validação humana quando — e
+ * SOMENTE quando — duas provas independentes batem:
+ *
+ *   1. a chave de 44 dígitos impressa na foto é a mesma chave cadastrada
+ *      (prova que a foto é DAQUELA nota, não de outro cupom);
+ *   2. o valor total impresso é o mesmo que o participante digitou.
+ *
+ * Qualquer outra situação — foto ilegível, chave não encontrada, valor
+ * diferente, leitura com erro — devolve a nota para a fila humana. Nunca
+ * rejeita por conta própria: recusar alguém com base em OCR de papel térmico
+ * seria injusto, e o prejuízo de um falso negativo cai sobre o cliente.
+ *
+ * Desligar em emergência: LEITURA_AUTOMATICA=off no ambiente, sem deploy.
+ */
+const notasParaLer = [];
+let lendo = false;
+
+const leituraLigada = () =>
+  String(process.env.LEITURA_AUTOMATICA || 'on').toLowerCase() !== 'off';
+
+async function processarFila() {
+  if (lendo) return;
+  lendo = true;
+  try {
+    while (notasParaLer.length) {
+      const notaId = notasParaLer.shift();
+      try { await conferirFoto(notaId); }
+      catch (e) { console.error('LEITURA AUTOMATICA falhou em', notaId, e.message); }
+    }
+  } finally { lendo = false; }
+}
+
+/** Lê a foto de uma nota e aprova se as duas provas baterem. */
+async function conferirFoto(notaId) {
+  if (!leituraLigada()) return { pulou: 'desligada' };
+  const nota = await store.getNota(null, notaId);
+  if (!nota || nota.status !== 'EM_ANALISE') return { pulou: 'nota não está em análise' };
+  if (!nota.chaveNfe) {
+    console.log('LEITURA AUTOMATICA', notaId, '-> fila humana: nota sem chave');
+    return { aprovou: false, motivo: 'nota sem chave' };
+  }
+
+  const foto = await store.getFoto(notaId);
+  if (!foto) return { aprovou: false, motivo: 'sem foto' };
+
+  const ocr = require('./ocr');
+  const leitura = await ocr.lerCupom(foto.bytes);
+  const veredito = ocr.conferir(leitura, nota);
+
+  console.log('LEITURA AUTOMATICA', notaId,
+    `| ${leitura.ms}ms | chave=${veredito.chaveConfere} valor=${veredito.valorConfere}`,
+    `| lido=${veredito.valorLidoCents} informado=${nota.valorTotalCents}`,
+    `| ${veredito.aprova ? 'APROVA' : 'fila humana: ' + veredito.motivo}`);
+
+  await store.auditar(null, {
+    entidade: 'nota_fiscal', entidadeId: notaId, acao: 'LEITURA_AUTOMATICA',
+    usuario: 'sistema',
+    valorNovo: { chaveConfere: veredito.chaveConfere, valorConfere: veredito.valorConfere,
+                 valorLidoCents: veredito.valorLidoCents, motivo: veredito.motivo,
+                 ms: leitura.ms },
+  });
+
+  if (!veredito.aprova) return { aprovou: false, motivo: veredito.motivo };
+
+  // Aprovado pela leitura. Fica marcado como tal: dá para listar, revisar e
+  // cancelar depois, e a prestação de contas sabe o que foi humano e o que não.
+  await aprovarNota(notaId, 'leitura-automatica', null);
+  return { aprovou: true };
 }
 
 // ---------- MODERAÇÃO (Seção 4.4) ----------
@@ -473,6 +554,7 @@ function err(codigo, mensagem) { const e = new Error(mensagem); e.codigo = codig
 
 module.exports = {
   cadastrarParticipante, enviarNota, aprovarNota, rejeitarNota, cancelarNota,
+  conferirFoto, processarFila, leituraLigada,
   recalcular, recalcularNumeros, recalcularBrinde,
   entregarBrinde, consultarCpf, publicoDireito,
   apurar, publicoParticipante, mascararCpf, CAMPANHA,
