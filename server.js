@@ -316,15 +316,21 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === 'GET' && p === '/api/v1/admin/dashboard') {
         const campanha = await store.getCampanha(null, CAMPANHA.id);
-        const todas = await store.listarNotas(null);
-        const notas = todas.filter(n => n.campanhaId === campanha.id);
+        const notas = await store.listarNotas(null, campanha.id);
         const porStatus = notas.reduce((a, n) => (a[n.status] = (a[n.status] || 0) + 1, a), {});
+        // Participantes DESTA campanha, não o total de cadastros da plataforma.
+        // O cadastro é permanente e atravessa campanhas: contar todos fazia o
+        // painel do Natal exibir também quem só participou das bicicletas.
+        const { rows: pc } = await store.q(
+          'SELECT count(DISTINCT participante_id)::int AS c FROM nota_fiscal WHERE campanha_id = $1',
+          [campanha.id]);
         const comum = {
           modalidade: campanha.modalidade,
           campanha: campanha.nome,
           notas: notas.length, notasPorStatus: porStatus,
           valorValidado: core.fromCents(notas.filter(n => n.status === 'APROVADA').reduce((t, n) => t + n.valorElegivelCents, 0)),
-          participantes: (await store.listarParticipantes(null)).length,
+          participantes: pc[0].c,
+          cadastrosPlataforma: (await store.listarParticipantes(null)).length,
         };
         if (campanha.modalidade === 'COMPRE_GANHE') {
           const e = await store.contarBrindes(campanha.id);

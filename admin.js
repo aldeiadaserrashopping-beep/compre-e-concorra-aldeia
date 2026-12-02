@@ -27,6 +27,8 @@ async function adminLogin() {
 async function dash() {
   const d = await api('/api/v1/admin/dashboard');
   const emAnalise = (d.notasPorStatus || {}).EM_ANALISE || 0;
+  // "Participantes" é quem enviou nota NESTA campanha. O número de cadastros da
+  // plataforma é outro: inclui quem só participou de campanhas anteriores.
   const base = metric('Participantes', d.participantes) + metric('Notas', d.notas) +
                metric('Em análise', emAnalise) + metric('Valor validado', money(d.valorValidado));
   // Compre e ganhe não tem Número da Sorte nem certificado: o que a operação
@@ -35,7 +37,8 @@ async function dash() {
     $('a-kpis').innerHTML = base +
       metric('Brindes entregues', d.estoque.retirados) +
       metric('Disponíveis', d.estoque.disponiveis) +
-      metric('Aguardando retirada', d.estoque.aguardando);
+      metric('Aguardando retirada', d.estoque.aguardando) +
+      metric('Cadastros na plataforma', d.cadastrosPlataforma);
     return;
   }
   $('a-kpis').innerHTML = base +
