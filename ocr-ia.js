@@ -110,7 +110,12 @@ function lerJson(resposta) {
   const limpo = texto.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   const ini = limpo.indexOf('{');
   const fim = limpo.lastIndexOf('}');
-  if (ini === -1 || fim === -1) throw new Error('resposta sem JSON');
+  if (ini === -1 || fim === -1) {
+    // O erro carrega o que veio: sem isso, diagnosticar vira adivinhacao.
+    const tipos = (resposta.content || []).map((b) => b.type).join(',') || 'nenhum';
+    throw new Error('resposta sem JSON [parou=' + resposta.stop_reason +
+      '] [blocos=' + tipos + '] [texto=' + texto.slice(0, 180).replace(/\s+/g, ' ') + ']');
+  }
   return JSON.parse(limpo.slice(ini, fim + 1));
 }
 
@@ -132,7 +137,7 @@ async function lerCupom(buffer) {
 
     const resposta = await chamar({
       model: MODELO,
-      max_tokens: 400,
+      max_tokens: 2000,
       messages: [{
         role: 'user',
         content: [
