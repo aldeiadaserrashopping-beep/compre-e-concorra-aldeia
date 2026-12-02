@@ -19,7 +19,7 @@
  * ----------------------
  * O texto do QR vem do participante, logo é entrada não confiável. Antes de
  * qualquer requisição:
- *   1. a URL precisa ser http(s) e de host da lista branca da SEFAZ-ES;
+ *   1. a URL precisa ser https e de host da lista branca da SEFAZ-ES;
  *   2. a chave dentro da URL precisa bater com a chave que já validamos;
  *   3. não seguimos redirecionamento para fora da lista branca;
  *   4. há limite de tempo e de tamanho de resposta.
@@ -35,8 +35,6 @@
 const https = require('https');
 const http = require('http');
 const { URL } = require('url');
-const net = require('net');
-const dns = require('dns').promises;
 const core = require('./core');
 
 // Hosts que a SEFAZ-ES usa para consulta de NFC-e. Qualquer outro é recusado
@@ -48,9 +46,7 @@ const HOSTS = new Set([
   'nfce.sefaz.es.gov.br',
 ]);
 
-// 20s, e não 9s: a consulta pública da SEFAZ é lenta em horário de pico, e um
-// tempo curto demais transformaria lentidão em nota jogada na fila humana.
-const TIMEOUT_MS = 20000;
+const TIMEOUT_MS = 9000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 
@@ -180,11 +176,15 @@ function paraCents(s) {
  * layout pode mudar, tentamos em ordem de confiança e só aceitamos se achar.
  */
 function extrairValorCents(html) {
-  // 1) marcação própria do total na página padrão da NFC-e
-  const m1 = html.match(/class="[^"]*totalNumb\s+txtMax[^"]*"[^>]*>\s*R?\$?\s*([\d.]+,\d{2})/i);
+  const tentativas = [
+    // 1) marcação própria do total na página padrão da NFC-e
+    /class="[^"]*totalNumb\s+txtMax[^"]*"[^>]*>\s*R?\$?\s*([\d.]+,\d{2})/i,
+    // 2) rótulos, no texto já sem tags
+    null, null, null, null,
+  ];
+  const m1 = html.match(tentativas[0]);
   if (m1) return { cents: paraCents(m1[1]), via: 'totalNumb' };
 
-  // 2) rótulos, no texto já sem tags
   const texto = semTags(html);
   const rotulos = [
     [/Valor\s+a\s+pagar\s*R?\$?\s*([\d.]+,\d{2})/i, 'valor a pagar'],
@@ -233,6 +233,8 @@ function naoEncontrada(html) {
 /**
  * Consulta a nota na SEFAZ-ES.
  *
+ * @returns {Promise<{ok:boolean, motivo?:string, valorCents?:number,
+ *   data?:string, cnpj?:string, via?:string, httpStatus?:number, tamanho?:number}>}
  * Nunca lança por falha de rede ou de leitura: devolve ok:false com o motivo,
  * para quem chamou mandar a nota para a fila humana.
  */
@@ -270,52 +272,12 @@ async function consultar(qrTexto, chaveEsperada) {
 }
 
 /**
- * Diagnóstico de rede até a SEFAZ. Responde a pergunta que o "não respondeu a
- * tempo" não responde: o nome resolve? a porta aceita conexão? Sem isto, a
- * diferença entre "SEFAZ lenta" e "SEFAZ não fala com servidor fora do Brasil"
- * fica no chute — e a decisão de hospedar em outro lugar depende dessa resposta.
- */
-async function diagnosticar(host = 'app.sefaz.es.gov.br') {
-  const d = { host };
-  const t0 = Date.now();
-  try {
-    const { address } = await dns.lookup(host);
-    d.dns = { ok: true, ip: address, ms: Date.now() - t0 };
-  } catch (e) {
-    d.dns = { ok: false, erro: e.code || e.message, ms: Date.now() - t0 };
-    return d;
-  }
-  d.portas = {};
-  for (const porta of [443, 80]) {
-    d.portas[porta] = await new Promise((resolve) => {
-      const ini = Date.now();
-      const s = net.connect({ host, port: porta });
-      s.setTimeout(8000);
-      s.on('connect', () => { s.destroy(); resolve({ ok: true, ms: Date.now() - ini }); });
-      s.on('timeout', () => { s.destroy(); resolve({ ok: false, erro: 'timeout', ms: Date.now() - ini }); });
-      s.on('error', (e) => { s.destroy(); resolve({ ok: false, erro: e.code || e.message, ms: Date.now() - ini }); });
-    });
-  }
-  return d;
-}
-
-/** Diagnóstico em uma linha, para caber na mensagem de erro do painel. */
-function resumoRede(d) {
-  if (!d) return '';
-  if (!d.dns || !d.dns.ok) return ` | DNS falhou: ${(d.dns || {}).erro}`;
-  const portas = Object.entries(d.portas || {})
-    .map(([p, r]) => `${p}:${r.ok ? `ok ${r.ms}ms` : r.erro}`).join(' ');
-  return ` | DNS ${d.dns.ip} (${d.dns.ms}ms) | portas ${portas}`;
-}
-
-/**
  * Modo sonda: igual a consultar(), mas devolve também um resumo do que veio,
  * para ajustar os padrões de leitura sem ficar adivinhando. Só o painel
  * administrativo chama isto, e nunca grava nada.
  */
 async function sondar(qrTexto) {
   const saida = { entrada: String(qrTexto || '').slice(0, 300) };
-  saida.rede = await diagnosticar();
   let alvo;
   try { alvo = urlDeConsulta(qrTexto, null); }
   catch (e) { saida.erro = `${e.codigo}: ${e.message}`; return saida; }
@@ -325,12 +287,10 @@ async function sondar(qrTexto) {
   let r;
   try { r = await buscar(alvo.url); }
   catch (e) {
-    if (!(falhaDeRede(e) && alvo.eraHttp)) {
-      saida.erro = `${e.codigo}: ${e.message}${resumoRede(saida.rede)}`; return saida;
-    }
+    if (!(falhaDeRede(e) && alvo.eraHttp)) { saida.erro = `${e.codigo}: ${e.message}`; return saida; }
     saida.avisoHttps = `https não atendeu (${e.message}); repetindo em http`;
     try { r = await buscar(alvo.urlOriginal); saida.inseguro = true; }
-    catch (e2) { saida.erro = `${e2.codigo}: ${e2.message}${resumoRede(saida.rede)}`; return saida; }
+    catch (e2) { saida.erro = `${e2.codigo}: ${e2.message}`; return saida; }
   }
 
   saida.httpStatus = r.statusCode;
@@ -354,4 +314,4 @@ async function sondar(qrTexto) {
   return saida;
 }
 
-module.exports = { consultar, sondar, diagnosticar, urlDeConsulta, extrairValorCents, extrairData, extrairCnpj, HOSTS };
+module.exports = { consultar, sondar, urlDeConsulta, extrairValorCents, extrairData, extrairCnpj, HOSTS };
