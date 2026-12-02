@@ -35,7 +35,9 @@
   header{background:var(--verde);color:var(--areia);border-bottom:3px solid var(--dourado)}
   .bar{max-width:1000px;margin:0 auto;padding:16px 26px;display:flex;align-items:center;justify-content:space-between}
   .bar .brand{display:flex;align-items:center;gap:14px}
-  .bar img{height:36px;filter:brightness(0) invert(1);opacity:.9}
+  /* Sem filtro de cor: o ícone da marca é colorido, e brightness(0)+invert(1)
+     transformava ele num quadrado branco sólido sobre o verde do cabeçalho. */
+  .bar img{height:36px}
   .bar .brand span{font-family:var(--serif);font-size:20px;color:#fff}
   .bar .tag{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dourado);border:1px solid rgba(189,162,117,.4);padding:5px 12px;border-radius:20px}
   main{max-width:1000px;margin:34px auto;padding:0 26px}
