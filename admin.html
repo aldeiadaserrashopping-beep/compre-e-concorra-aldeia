@@ -107,6 +107,18 @@
       <div id="a-baixas"></div>
     </div>
 
+    <div class="card" id="card-sefaz">
+      <h2>Conferir nota na SEFAZ</h2>
+      <p class="hint">Cole aqui o conteúdo do QR Code de um cupom (o endereço que abre quando você
+        aponta a câmera do celular para o QR da nota). O sistema consulta a SEFAZ-ES e mostra o valor,
+        a data e o CNPJ que a loja declarou. <b>Não grava nada e não altera nota nenhuma</b> — é só
+        conferência. Cupom que não for NFC-e a SEFAZ não encontra.</p>
+      <label for="sf-qr">Conteúdo do QR</label>
+      <input id="sf-qr" placeholder="https://app.sefaz.es.gov.br/ConsultaNFCe/qrcode.aspx?p=...">
+      <button class="btn" onclick="sondarSefaz()">Consultar SEFAZ</button>
+      <div id="a-sefaz-msg"></div>
+    </div>
+
     <div class="card"><h2>Moderação de notas</h2>
       <p class="hint" id="a-notas-hint">Aprovar libera o brinde automaticamente quando o participante atinge o valor mínimo.</p>
       <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">

@@ -121,6 +121,10 @@ async function enviarNota(participanteId, nota, ip, userAgent) {
       dataCompra: nota.dataCompra || null, anoMesNota,
       origem: chave ? (nota.qrTexto ? 'QR' : 'CHAVE') : 'FOTO',
       fotoUrl: null,
+      // Guardamos o texto do QR, e não só a chave: a URL do QR é a consulta
+      // autenticada da SEFAZ, e é ela que permite conferir valor e data agora
+      // e refazer a conferência depois, numa auditoria.
+      qrTexto: nota.qrTexto || null,
     });
     const sha = await store.salvarFoto(cli, notaId, foto);
     await store.auditar(cli, {

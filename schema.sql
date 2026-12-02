@@ -319,3 +319,31 @@ CREATE TABLE IF NOT EXISTS baixa_estoque (
   data_hora   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_baixa_campanha ON baixa_estoque(campanha_id);
+
+-- =====================================================================
+-- CONFERÊNCIA NA SEFAZ (dezembro/2026)
+-- ---------------------------------------------------------------------
+-- A chave de 44 dígitos já dá CNPJ e mês, e o UNIQUE em chave_nfe já impede
+-- a nota repetida. O que faltava era o VALOR e a DATA exata, que hoje o
+-- cliente digita e uma pessoa confere na foto. A URL do QR é a consulta
+-- autenticada da SEFAZ, por isso guardamos o texto do QR: é ele que permite
+-- refazer a conferência depois, inclusive meses depois, numa auditoria.
+ALTER TABLE nota_fiscal ADD COLUMN IF NOT EXISTS qr_texto TEXT;
+
+-- Cada consulta fica registrada, dê certo ou não. Numa prestação de contas,
+-- esta tabela é a prova de que o valor aprovado veio da SEFAZ e não do olho
+-- de quem moderou — e, quando a nota caiu na fila humana, mostra por quê.
+CREATE TABLE IF NOT EXISTS validacao_sefaz (
+  id              TEXT PRIMARY KEY,
+  nota_id         TEXT        NOT NULL REFERENCES nota_fiscal(id) ON DELETE CASCADE,
+  chave_nfe       TEXT,
+  ok              BOOLEAN     NOT NULL,
+  motivo          TEXT,                       -- preenchido quando ok = false
+  valor_cents     BIGINT,                     -- valor que a SEFAZ devolveu
+  data_emissao    DATE,
+  cnpj_emitente   TEXT,
+  conferiu        BOOLEAN,                    -- bateu com o que o cliente informou
+  http_status     INT,
+  consultado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_valsefaz_nota ON validacao_sefaz(nota_id);

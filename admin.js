@@ -45,6 +45,38 @@ async function dash() {
     metric('Números ativos', d.numerosAtivos) + metric('Inutilizados', d.numerosInutilizados);
 }
 
+// -------- Conferência na SEFAZ --------
+const brl = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+async function sondarSefaz() {
+  const qr = $('sf-qr').value.trim();
+  const box = $('a-sefaz-msg');
+  box.innerHTML = '<div class="msg">Consultando a SEFAZ…</div>';
+  try {
+    const r = await api('/api/v1/admin/sefaz/sonda', 'POST', { qr });
+    if (r.erro) { box.innerHTML = `<div class="msg err">A consulta não foi concluída: ${r.erro}</div>`; return; }
+    if (r.naoEncontrada) { box.innerHTML = '<div class="msg err">A SEFAZ não encontrou esta nota.</div>'; return; }
+    const linhas = [
+      ['Valor na SEFAZ', r.valorCents ? brl(r.valorCents) : '— não foi possível ler —'],
+      ['Data de emissão', r.data ? r.data.split('-').reverse().join('/') : '—'],
+      ['CNPJ emitente', r.cnpj || '—'],
+      ['Chave', r.chave || '—'],
+      ['Resposta', `HTTP ${r.httpStatus} · ${r.tamanho} bytes`],
+    ];
+    box.innerHTML =
+      `<div class="msg ${r.valorCents ? 'ok' : 'err'}">${r.valorCents
+        ? 'A SEFAZ respondeu e o valor foi lido.'
+        : 'A SEFAZ respondeu, mas o valor não foi localizado na página.'}</div>` +
+      '<table>' + linhas.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('') + '</table>' +
+      (r.trechos && r.trechos.length
+        ? `<details style="margin-top:10px"><summary><small class="help">Trechos da página (para ajuste técnico)</small></summary>
+           <pre style="white-space:pre-wrap;font-size:12px;color:var(--suave)">${
+             r.trechos.map(t => t.replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))).join('\n\n')
+           }</pre></details>`
+        : '');
+  } catch (e) { box.innerHTML = `<div class="msg err">${e.message}</div>`; }
+}
+
 // -------- Controle de estoque de brindes --------
 async function verBaixas() {
   try {

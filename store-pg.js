@@ -266,6 +266,37 @@ async function atualizarTotais(cli, id, t) {
     [t.valorElegivelCents, t.saldoRemanescenteCents, t.numerosAtivos, id]);
 }
 
+// ---------- conferência na SEFAZ ----------
+/**
+ * Guarda o resultado de uma consulta à SEFAZ, tenha dado certo ou não.
+ * É esta tabela que sustenta, depois, a afirmação de que o valor aprovado veio
+ * da SEFAZ e não da conferência visual de alguém.
+ */
+async function registrarValidacaoSefaz(cli, v) {
+  const id = novoId('VS');
+  await ex(cli).query(
+    `INSERT INTO validacao_sefaz (id,nota_id,chave_nfe,ok,motivo,valor_cents,
+       data_emissao,cnpj_emitente,conferiu,http_status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [id, v.notaId, v.chaveNfe || null, !!v.ok, v.motivo || null,
+     v.valorCents || null, v.dataEmissao || null, v.cnpjEmitente || null,
+     typeof v.conferiu === 'boolean' ? v.conferiu : null, v.httpStatus || null]);
+  return id;
+}
+
+async function validacoesSefaz(campanhaId, limite = 200) {
+  const { rows } = await pool.query(
+    `SELECT v.*, n.participante_id FROM validacao_sefaz v
+       JOIN nota_fiscal n ON n.id = v.nota_id
+      WHERE ($1::text IS NULL OR n.campanha_id = $1)
+      ORDER BY v.consultado_em DESC LIMIT $2`, [campanhaId || null, limite]);
+  return rows.map(r => ({
+    id: r.id, notaId: r.nota_id, chaveNfe: r.chave_nfe, ok: r.ok, motivo: r.motivo,
+    valorCents: r.valor_cents, dataEmissao: r.data_emissao, cnpjEmitente: r.cnpj_emitente,
+    conferiu: r.conferiu, httpStatus: r.http_status, consultadoEm: r.consultado_em,
+  }));
+}
+
 // ---------- nota fiscal ----------
 function mapNota(r) {
   if (!r) return null;
@@ -274,7 +305,7 @@ function mapNota(r) {
     chaveNfe: r.chave_nfe, cnpjEmitente: r.cnpj_emitente,
     valorTotalCents: r.valor_total_cents, valorElegivelCents: r.valor_elegivel_cents,
     dataCompra: r.data_compra, anoMesNota: r.ano_mes_nota, origem: r.origem,
-    fotoUrl: r.foto_url, status: r.status, motivoRejeicao: r.motivo_rejeicao,
+    qrTexto: r.qr_texto, fotoUrl: r.foto_url, status: r.status, motivoRejeicao: r.motivo_rejeicao,
     analisadoPor: r.analisado_por, analisadoEm: r.analisado_em, criadoEm: r.criado_em,
   };
 }
@@ -328,11 +359,11 @@ async function criarNota(cli, n) {
   const id = novoId('NF');
   await ex(cli).query(
     `INSERT INTO nota_fiscal (id,campanha_id,participante_id,chave_nfe,cnpj_emitente,
-       valor_total_cents,valor_elegivel_cents,data_compra,ano_mes_nota,origem,foto_url,status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'EM_ANALISE')`,
+       valor_total_cents,valor_elegivel_cents,data_compra,ano_mes_nota,origem,foto_url,qr_texto,status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'EM_ANALISE')`,
     [id, n.campanhaId, n.participanteId, n.chaveNfe || null, n.cnpjEmitente || null,
      n.valorTotalCents, n.valorElegivelCents, n.dataCompra || null, n.anoMesNota || null,
-     n.origem, n.fotoUrl || null]);
+     n.origem, n.fotoUrl || null, n.qrTexto || null]);
   return id;
 }
 async function salvarFoto(cli, notaId, { mime, buffer }) {
@@ -753,6 +784,7 @@ module.exports = {
   getParticipacao, salvarParticipacao,
   getDireito, criarDireito, mudarStatusDireito, reservarEstoque, contarBrindes, listarDireitos,
   registrarBaixaEstoque, listarBaixasEstoque,
+  registrarValidacaoSefaz, validacoesSefaz,
   getUsuarioPorEmail, listaSCPC,
   auditar, verificarAuditoria, listarAuditoria, verificarNumeros,
   cifra, decifra, hashSenha, conferirSenha,

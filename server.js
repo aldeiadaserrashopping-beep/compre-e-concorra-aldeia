@@ -12,6 +12,7 @@ const store = require('./store-pg');
 const svc = require('./service');
 const core = require('./core');
 const email = require('./email');
+const sefaz = require('./sefaz');
 const CAMPANHA = require('./campanha.config');
 
 const PORT = process.env.PORT || 3000;
@@ -361,6 +362,30 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, {
           baixas: await store.listarBaixasEstoque(CAMPANHA.id),
           estoque: await store.contarBrindes(CAMPANHA.id),
+        });
+      }
+
+      // Sonda da SEFAZ: consulta um QR e mostra o que a página devolveu, sem
+      // gravar nada e sem tocar em nota nenhuma. Serve para provar que a
+      // consulta funciona antes de ligar a aprovação automática — e, depois,
+      // para entender um caso que não conferiu.
+      if (req.method === 'POST' && p === '/api/v1/admin/sefaz/sonda') {
+        const d = await body(req);
+        const qr = String(d.qr || '').trim();
+        if (!qr) throw pub('E-SEFAZ-00', 'Cole o conteúdo do QR da nota.');
+        const r = await sefaz.sondar(qr);
+        console.log('SONDA SEFAZ:', JSON.stringify({
+          url: r.url, httpStatus: r.httpStatus, valorCents: r.valorCents,
+          data: r.data, cnpj: r.cnpj, via: r.via, erro: r.erro,
+        }));
+        return send(res, 200, r);
+      }
+      // Histórico das conferências, com ou sem sucesso. É a prova, na prestação
+      // de contas, de que o valor aprovado veio da SEFAZ.
+      if (req.method === 'GET' && p === '/api/v1/admin/sefaz/validacoes') {
+        const campanhaId = url.searchParams.get('campanha') || CAMPANHA.id;
+        return send(res, 200, {
+          validacoes: await store.validacoesSefaz(campanhaId === 'todas' ? null : campanhaId),
         });
       }
 
