@@ -83,10 +83,18 @@ async function enviarNota(participanteId, nota, ip, userAgent) {
       chave = parsed.chave;
     }
 
-    // Deduplicação (RN-05). O UNIQUE em chave_nfe é a barreira final: se duas
-    // requisições simultâneas passarem por esta checagem, o banco derruba a segunda.
-    if (chave && await store.getNotaPorChave(cli, chave))
-      throw err('E-NOTA-01', 'Esta nota já foi cadastrada.');
+    // Deduplicação (RN-05). Bloqueia só quando existe nota VIVA com esta chave
+    // — em análise ou aprovada. Nota recusada libera a chave, para o cliente
+    // poder reenviar a mesma nota com os dados corrigidos. O índice único
+    // parcial no banco é a barreira final contra duas requisições simultâneas.
+    if (chave) {
+      const viva = await store.getNotaPorChave(cli, chave);
+      if (viva) {
+        throw err('E-NOTA-01', viva.status === 'APROVADA'
+          ? 'Esta nota já foi cadastrada e aprovada.'
+          : 'Esta nota já foi cadastrada e está em análise.');
+      }
+    }
     // CPF da nota == participante (RN-06) — só se informado (QR nem sempre traz CPF)
     if (nota.cpfNota && String(nota.cpfNota).replace(/\D/g, '') !== p.cpf)
       throw err('E-NOTA-02', 'A nota deve estar no seu CPF.');
