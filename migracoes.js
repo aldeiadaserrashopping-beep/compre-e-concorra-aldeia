@@ -249,4 +249,55 @@ module.exports = async function migracoes(store) {
     });
     console.log('MIGRACAO 5: Beatriz regularizada — 140,69 + 160,38 + 75,79 = 376,86');
   }
+  // ---- 6) O UNIQUE antigo de chave_nfe ainda estava vivo (04/12/2026) ----
+  //
+  // O item 3 só removia o UNIQUE antigo DENTRO do "se o índice parcial ainda
+  // não existe". Numa execução em que o índice parcial foi criado primeiro (ou
+  // criado à mão), o bloco inteiro passou a ser pulado e a constraint antiga
+  // "nota_fiscal_chave_nfe_key" continuou lá — com o efeito que o item 3
+  // prometia ter acabado: nota recusada segue prendendo a chave, e quem foi
+  // recusado continua sem conseguir recadastrar.
+  //
+  // Descoberto em 04/12 ao preencher a origem das notas sem loja: duas notas
+  // bateram em "duplicate key ... nota_fiscal_chave_nfe_key", apontando para
+  // notas REJEITADAS. Aqui a remoção é incondicional e idempotente: roda
+  // sempre, não acha nada quando já está limpo.
+  {
+    const { rows: cons } = await store.q(
+      `SELECT c.conname FROM pg_constraint c
+         JOIN pg_class t ON t.oid = c.conrelid
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(c.conkey)
+        WHERE t.relname = 'nota_fiscal' AND c.contype = 'u' AND a.attname = 'chave_nfe'`);
+    // Índices únicos totais que não vieram de constraint (o parcial fica de fora
+    // justamente por ser parcial — é ele que queremos manter).
+    const { rows: idxs } = await store.q(
+      `SELECT indexname FROM pg_indexes
+        WHERE tablename = 'nota_fiscal' AND indexdef LIKE '%UNIQUE%'
+          AND indexdef LIKE '%chave_nfe%' AND indexdef NOT LIKE '%WHERE%'`);
+    const removidos = [];
+    for (const c of cons) {
+      await store.q(`ALTER TABLE nota_fiscal DROP CONSTRAINT "${c.conname}"`);
+      removidos.push(c.conname);
+    }
+    for (const i of idxs) {
+      if (removidos.includes(i.indexname)) continue;   // já caiu junto com a constraint
+      await store.q(`DROP INDEX IF EXISTS "${i.indexname}"`);
+      removidos.push(i.indexname);
+    }
+    // Garante que o parcial existe, caso alguma execução anterior tenha parado no meio.
+    await store.q(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_chave_nfe_viva ON nota_fiscal (chave_nfe)
+         WHERE chave_nfe IS NOT NULL AND status IN ('EM_ANALISE','APROVADA')`);
+
+    if (removidos.length) {
+      await store.auditar(null, {
+        entidade: 'nota_fiscal', entidadeId: 'ESQUEMA', acao: 'CORRECAO_UNICIDADE_CHAVE',
+        usuario: 'sistema (correcao de 04/12/2026)',
+        valorAnterior: { regra: 'UNIQUE total sobrevivente em chave_nfe', removidos },
+        valorNovo: { regra: 'chave unica apenas entre notas em analise ou aprovadas',
+          motivo: 'O item 3 nao removia o UNIQUE quando o indice parcial ja existia.' },
+      });
+      console.log('MIGRACAO 6: UNIQUE total removido de chave_nfe —', removidos.join(', '));
+    }
+  }
 };
