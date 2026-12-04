@@ -35,8 +35,9 @@ setInterval(() => {
 
 // ---------- Sessões admin (token assinado) ----------
 // O token carrega quem é e quando nasceu, e vem com uma assinatura feita com
-// a APP_KEY. Nada fica guardado em memória — era isso que derrubava a
-// moderação a cada publicação: o processo reiniciava e todo mundo caía.
+// a APP_KEY. Nada fica guardado em memória — foi o que derrubava a moderação a
+// cada publicação: o processo reiniciava, o Map esvaziava e todo mundo caía.
+// Agora o token sobrevive a restart e a deploy; o que o invalida é só o prazo.
 const VALIDADE_SESSAO = 8 * 3600 * 1000; // 8 horas
 
 const segredoSessao = () => crypto.createHash('sha256')
@@ -46,6 +47,7 @@ const assinar = (dados) => crypto.createHmac('sha256', segredoSessao())
   .update(dados).digest('base64url');
 
 function novaSessao(usuario, perfil) {
+  // nonce para dois logins seguidos não gerarem o mesmo token
   const corpo = Buffer.from(JSON.stringify({
     u: usuario, p: perfil, t: Date.now(), n: crypto.randomBytes(8).toString('hex'),
   })).toString('base64url');
@@ -130,16 +132,17 @@ function agendarRelatorio() {
     try {
       const r = await relatorio.montar(store, CAMPANHA);
       texto = r.texto;
-      if (!email.configurado()) throw new Error('SMTP nao configurado');
+      if (!email.configurado()) throw new Error('SMTP não configurado');
       await email.enviarTexto({ para: destinatariosRelatorio(),
         assunto: r.assunto, texto: r.texto });
       console.log('RELATORIO DIARIO enviado:', r.assunto);
-      ultimoRelatorio.tentativas = MAX_TENTATIVAS;  // sucesso: nao tenta mais hoje
+      ultimoRelatorio.tentativas = MAX_TENTATIVAS;  // sucesso: não tenta mais hoje
     } catch (e) {
-      console.error('RELATORIO DIARIO falhou (tentativa ' + ultimoRelatorio.tentativas +
-        '/' + MAX_TENTATIVAS + '):', e.message);
+      console.error(`RELATORIO DIARIO falhou (tentativa ${ultimoRelatorio.tentativas}` +
+        `/${MAX_TENTATIVAS}):`, e.message);
       // O fechamento vai inteiro para o log: assim ele existe e é recuperável
-      // mesmo quando o e-mail não sai.
+      // mesmo quando o e-mail não sai. Não perder o relatório do dia importa
+      // mais do que a forma de entrega.
       if (texto && ultimoRelatorio.tentativas === MAX_TENTATIVAS)
         console.log('RELATORIO DIARIO (nao enviado, conteudo abaixo)\n' + texto);
     }
@@ -498,7 +501,8 @@ const server = http.createServer(async (req, res) => {
       }
 
       // Simulação da leitura: roda os leitores nas notas JÁ aprovadas e mostra
-      // o que teriam achado, sem gravar nem alterar nada.
+      // o que teriam achado, sem gravar nem alterar nada. Como essas notas já
+      // passaram por conferência humana, serve para medir a taxa de acerto.
       if (req.method === 'POST' && p === '/api/v1/admin/leitura/simular') {
         const d = await body(req);
         const limite = Math.min(parseInt(d.limite, 10) || 5, 20);
@@ -559,7 +563,12 @@ const server = http.createServer(async (req, res) => {
         return res.end(f.bytes);
       }
       if (req.method === 'POST' && p.match(/^\/api\/v1\/admin\/notas\/[^/]+\/aprovar$/)) {
-        return send(res, 200, await svc.aprovarNota(p.split('/')[5], usuario, ip));
+        const notaId = p.split('/')[5];
+        const d = await body(req);
+        // Nota que entrou só com foto precisa ganhar origem antes de ser
+        // aprovada: sem CNPJ, a trava de loja participante não roda.
+        await svc.completarOrigem(notaId, d, usuario, ip);
+        return send(res, 200, await svc.aprovarNota(notaId, usuario, ip));
       }
       if (req.method === 'POST' && p.match(/^\/api\/v1\/admin\/notas\/[^/]+\/rejeitar$/)) {
         const { motivo } = await body(req);

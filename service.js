@@ -255,12 +255,102 @@ async function conferirFoto(notaId) {
                  ms: leitura.ms },
   });
 
+  // Quando a CHAVE confere, está provado que a foto é daquela nota — e aí o
+  // documento vale mais do que o número digitado. O sistema corrige o valor
+  // para o impresso e aprova, deixando a correção registrada.
+  //
+  // Só acontece com a chave conferida. Corrigir valor sem isso seria escrever
+  // um número no sistema sem nada ligando a foto à nota.
+  //
+  // Foto com mais de um cupom fica de fora: o valor lido pode ser de outro
+  // documento que não o da chave cadastrada.
+  if (!veredito.aprova && veredito.chaveConfere && !leitura.variosCupons
+      && Number.isInteger(veredito.valorLidoCents) && veredito.valorLidoCents > 0
+      && veredito.valorLidoCents !== nota.valorTotalCents) {
+    const anterior = nota.valorTotalCents;
+    await store.q(
+      'UPDATE nota_fiscal SET valor_total_cents = $1, valor_elegivel_cents = $1 WHERE id = $2',
+      [veredito.valorLidoCents, notaId]);
+    await store.auditar(null, {
+      entidade: 'nota_fiscal', entidadeId: notaId, acao: 'CORRECAO_VALOR_PELA_FOTO',
+      usuario: 'leitura-automatica',
+      valorAnterior: { valorTotalCents: anterior },
+      valorNovo: { valorTotalCents: veredito.valorLidoCents, leitor: leitura.via,
+                   motivo: 'Chave confere com a foto; valor ajustado ao impresso na nota.' },
+    });
+    console.log('LEITURA AUTOMATICA', notaId, '| valor corrigido de', anterior,
+      'para', veredito.valorLidoCents, '| chave confere');
+    await aprovarNota(notaId, 'leitura-automatica', null);
+    return { aprovou: true, corrigido: { de: anterior, para: veredito.valorLidoCents } };
+  }
+
+  if (leitura.variosCupons)
+    return { aprovou: false, motivo: 'a foto tem mais de um cupom — cadastre um por vez' };
+
   if (!veredito.aprova) return { aprovou: false, motivo: veredito.motivo };
 
   // Aprovado pela leitura. Fica marcado como tal: dá para listar, revisar e
   // cancelar depois, e a prestação de contas sabe o que foi humano e o que não.
   await aprovarNota(notaId, 'leitura-automatica', null);
   return { aprovou: true };
+}
+
+/**
+ * Completa a origem de uma nota que entrou só com foto.
+ *
+ * Por que existe: quando a nota vem sem chave E sem CNPJ, a verificação de
+ * loja participante não tem o que comparar e simplesmente não roda — foi por
+ * essa porta que 15 notas entraram em dezembro sem loja identificada. Agora a
+ * aprovação exige que quem modera informe a chave ou o CNPJ lido na foto.
+ *
+ * Ganhos: a trava de loja participante volta a valer, a nota passa a aparecer
+ * na estatística por segmento, e a prestação de contas sabe de qual operação
+ * veio cada real.
+ */
+async function completarOrigem(notaId, dados, usuario, ip) {
+  return store.tx(async (cli) => {
+    const nota = await store.getNota(cli, notaId);
+    if (!nota) throw err('E-NOTA-404', 'Nota não encontrada.');
+    if (nota.chaveNfe || nota.cnpjEmitente) return nota;   // já tem origem
+
+    const campanha = await store.getCampanha(cli, CAMPANHA.id);
+    let chave = String(dados.chaveNfe || '').replace(/\D/g, '');
+    let cnpj = String(dados.cnpjEmitente || '').replace(/\D/g, '');
+
+    if (chave) {
+      const parsed = core.parseChaveNFe(chave);
+      if (!parsed.valida) throw err('E-NOTA-07', `Chave inválida: ${parsed.erro}`);
+      chave = parsed.chave;
+      cnpj = parsed.cnpjEmitente;
+      // A chave pode já estar em uso por outra nota viva.
+      const viva = await store.getNotaPorChave(cli, chave);
+      if (viva && viva.id !== notaId)
+        throw err('E-NOTA-01', 'Esta chave já está em outra nota cadastrada.');
+    } else if (cnpj) {
+      if (cnpj.length !== 14) throw err('E-NOTA-15', 'CNPJ deve ter 14 dígitos.');
+      chave = null;
+    } else {
+      throw err('E-NOTA-16',
+        'Informe a chave da nota ou o CNPJ da loja, lidos na foto, antes de aprovar.');
+    }
+
+    if (campanha.lojasParticipantesCNPJ.length &&
+        !campanha.lojasParticipantesCNPJ.includes(cnpj))
+      throw err('E-NOTA-04', 'Loja não participante.');
+
+    await cli.query(
+      'UPDATE nota_fiscal SET chave_nfe = COALESCE($1, chave_nfe), cnpj_emitente = $2 WHERE id = $3',
+      [chave, cnpj, notaId]);
+
+    await store.auditar(cli, {
+      entidade: 'nota_fiscal', entidadeId: notaId, acao: 'COMPLEMENTO_ORIGEM',
+      usuario, ip,
+      valorAnterior: { chaveNfe: null, cnpjEmitente: null },
+      valorNovo: { chaveNfe: chave, cnpjEmitente: cnpj,
+                   motivo: 'Origem informada na moderação, lida na foto da nota.' },
+    });
+    return await store.getNota(cli, notaId);
+  });
 }
 
 // ---------- MODERAÇÃO (Seção 4.4) ----------
@@ -590,7 +680,7 @@ function err(codigo, mensagem) { const e = new Error(mensagem); e.codigo = codig
 
 module.exports = {
   cadastrarParticipante, enviarNota, aprovarNota, rejeitarNota, cancelarNota,
-  conferirFoto, processarFila, leituraLigada,
+  conferirFoto, processarFila, leituraLigada, completarOrigem,
   recalcular, recalcularNumeros, recalcularBrinde,
   entregarBrinde, consultarCpf, publicoDireito,
   apurar, publicoParticipante, mascararCpf, CAMPANHA,

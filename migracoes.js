@@ -88,10 +88,10 @@ module.exports = async function migracoes(store) {
 
     await store.auditar(null, {
       entidade: 'nota_fiscal', entidadeId: 'ESQUEMA', acao: 'CORRECAO_UNICIDADE_CHAVE',
-      usuario: 'sistema (correcao de 03/12/2026)',
-      valorAnterior: { regra: 'chave unica entre TODAS as notas, inclusive recusadas' },
+      usuario: 'sistema (correção de 03/12/2026)',
+      valorAnterior: { regra: 'chave única entre TODAS as notas, inclusive recusadas' },
       valorNovo: {
-        regra: 'chave unica apenas entre notas em analise ou aprovadas',
+        regra: 'chave única apenas entre notas em análise ou aprovadas',
         motivo: 'Nota recusada impedia o cliente de reenviar a mesma nota corrigida.',
         constraintsRemovidas: cons.map(c => c.conname),
       },
@@ -111,15 +111,15 @@ module.exports = async function migracoes(store) {
   // Aqui o registro é acertado com a realidade: a nota recusada é corrigida
   // pelo valor impresso no cupom (conferido na foto), aprovada, e o brinde
   // marcado como RETIRADO. NÃO é baixa administrativa: tem participante, tem
-  // nota fiscal e tem direito — registrar como divulgacao esconderia da
+  // nota fiscal e tem direito — registrar como "divulgação" esconderia da
   // prestação de contas exatamente o que ela precisa mostrar.
   //
   // Os valores abaixo vieram dos cupons fiscais, conferidos um a um:
-  //   Maíra        NFC-e Mahai        R$ 315,68  (valor ja estava correto)
+  //   Maíra        NFC-e Mahai        R$ 315,68  (valor já estava correto)
   //   Maria Clara  NFC-e Mahai        R$ 439,67  (cadastrou R$ 300,00)
   //   Daniel       NFC-e Aldeia Choc. R$ 168,40  (cadastrou R$ 1.658,40)
   const REGULARIZAR = [
-    { nota: 'NF-63a0b2533fcc4635', cents: 31568, quem: 'Maira da Penha Moraes Ferreguetti' },
+    { nota: 'NF-63a0b2533fcc4635', cents: 31568, quem: 'Maíra da Penha Moraes Ferreguetti' },
     { nota: 'NF-5b948b4fcb83fe7f', cents: 43967, quem: 'Maria Clara Rocha Santos' },
     { nota: 'NF-d5790a9e7d7448a9', cents: 16840, quem: 'Daniel dos Santos Melo da silva' },
   ];
@@ -131,7 +131,7 @@ module.exports = async function migracoes(store) {
     const { rows: nf } = await store.q(
       'SELECT id, status, valor_total_cents, participante_id FROM nota_fiscal WHERE id = $1', [r.nota]);
     if (!nf.length) { console.log('MIGRACAO 4: nota nao encontrada, pulando —', r.nota); continue; }
-    if (nf[0].status === 'APROVADA') continue;              // ja regularizada
+    if (nf[0].status === 'APROVADA') continue;              // já regularizada
     if (nf[0].status !== 'REJEITADA') {
       console.log('MIGRACAO 4: nota nao esta recusada, pulando —', r.nota, nf[0].status);
       continue;
@@ -157,7 +157,7 @@ module.exports = async function migracoes(store) {
     });
 
     // Recria o direito a partir das notas aprovadas e marca como retirado,
-    // porque a entrega fisica ja aconteceu.
+    // porque a entrega física já aconteceu.
     await store.tx(async (cli) => {
       const campanha = await store.getCampanha(cli, CAMP.id);
       await svc.recalcularBrinde(cli, campanha, nf[0].participante_id, USUARIO, null,
@@ -169,12 +169,84 @@ module.exports = async function migracoes(store) {
           statusAnterior: d.status, status: 'RETIRADO', usuario: USUARIO, ip: null,
           motivo: 'Entrega realizada no balcao em 02/12, antes do registro no sistema',
           campos: { retirado_em: new Date(), atendente: USUARIO,
-                    documento_conferido: 'Regularizacao administrativa - entrega ja realizada' },
+                    documento_conferido: 'Regularizacao administrativa — entrega ja realizada' },
         });
         console.log('MIGRACAO 4: regularizado —', r.quem);
       } else {
         console.log('MIGRACAO 4: nao qualificou apos a correcao —', r.quem, d && d.status);
       }
     });
+  }
+
+  // ---- 5) Foto com tres cupons cadastrada como uma nota so (04/12/2026) ----
+  //
+  // A participante fotografou tres cupons da Mahai lado a lado e cadastrou uma
+  // nota so, com a chave do primeiro e o valor somado (R$ 375,00, enquanto a
+  // soma real e R$ 376,86). O registro ficava contradizendo o documento: a
+  // chave aponta para um cupom de R$ 140,69.
+  //
+  // Correcao: a nota existente passa a valer o cupom da sua propria chave, e os
+  // outros dois entram como notas proprias, cada uma com a sua chave. As tres
+  // chaves foram lidas da foto e conferidas pelo digito verificador.
+  // Resultado para a cliente: R$ 376,86 — mais do que ela declarou.
+  const BEATRIZ = 'NF-5e51679e2af72bd4';
+  const { rows: bn } = await store.q(
+    'SELECT id, participante_id, valor_total_cents, status, data_compra FROM nota_fiscal WHERE id = $1',
+    [BEATRIZ]);
+  if (bn.length && bn[0].valor_total_cents === 37500) {
+    const participanteId = bn[0].participante_id;
+    const data = bn[0].data_compra;
+    const CNPJ = '34084985000526';
+    const OUTROS = [
+      { chave: '32261234084985000526650070000253471003896916', cents: 16038, cupom: '25347' },
+      { chave: '32261234084985000526650070000253461003896811', cents: 7579,  cupom: '25348' },
+    ];
+    const USUARIO2 = 'marketing@shoppingaldeiadaserra.com.br (regularizacao 04/12)';
+
+    await store.q(
+      `UPDATE nota_fiscal SET valor_total_cents = 14069, valor_elegivel_cents = 14069,
+         status = 'APROVADA', motivo_rejeicao = NULL, analisado_por = $1, analisado_em = now()
+       WHERE id = $2`, [USUARIO2, BEATRIZ]);
+    await store.auditar(null, {
+      entidade: 'nota_fiscal', entidadeId: BEATRIZ, acao: 'REGULARIZACAO',
+      usuario: USUARIO2,
+      valorAnterior: { valorTotalCents: 37500, status: 'EM_ANALISE' },
+      valorNovo: { valorTotalCents: 14069, status: 'APROVADA',
+        motivo: 'A foto trazia tres cupons. Esta nota passa a valer o cupom da sua propria '
+              + 'chave (25346, R$ 140,69); os outros dois foram cadastrados separadamente.' },
+    });
+
+    // A foto e a mesma para os tres: ela mostra os tres cupons.
+    const foto = await store.getFoto(BEATRIZ);
+    for (const o of OUTROS) {
+      const { rows: ja } = await store.q('SELECT id FROM nota_fiscal WHERE chave_nfe = $1', [o.chave]);
+      if (ja.length) continue;
+      const novoId = await store.tx(async (cli) => {
+        const id = await store.criarNota(cli, {
+          campanhaId: CAMP.id, participanteId,
+          chaveNfe: o.chave, cnpjEmitente: CNPJ,
+          valorTotalCents: o.cents, valorElegivelCents: o.cents,
+          dataCompra: data, anoMesNota: '2026-12', origem: 'CHAVE', fotoUrl: null, qrTexto: null,
+        });
+        if (foto) await store.salvarFoto(cli, id, { mime: foto.mime, buffer: foto.bytes });
+        await cli.query(
+          `UPDATE nota_fiscal SET status = 'APROVADA', analisado_por = $1, analisado_em = now()
+           WHERE id = $2`, [USUARIO2, id]);
+        await store.auditar(cli, {
+          entidade: 'nota_fiscal', entidadeId: id, acao: 'REGULARIZACAO', usuario: USUARIO2,
+          valorNovo: { chaveNfe: o.chave, valorTotalCents: o.cents, cupom: o.cupom,
+            motivo: 'Cupom que estava na mesma foto da nota ' + BEATRIZ + ', cadastrado separadamente.' },
+        });
+        return id;
+      });
+      console.log('MIGRACAO 5: cupom', o.cupom, 'cadastrado como', novoId);
+    }
+
+    await store.tx(async (cli) => {
+      const campanha = await store.getCampanha(cli, CAMP.id);
+      await svc.recalcularBrinde(cli, campanha, participanteId, USUARIO2, null,
+        'Regularizacao da foto com tres cupons');
+    });
+    console.log('MIGRACAO 5: Beatriz regularizada — 140,69 + 160,38 + 75,79 = 376,86');
   }
 };

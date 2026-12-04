@@ -52,7 +52,8 @@ const INSTRUCAO = [
   ' "valorAPagar":"como impresso, ou null",',
   ' "cnpj":"só dígitos ou null",',
   ' "dataEmissao":"AAAA-MM-DD ou null",',
-  ' "legivel":true ou false}',
+  ' "legivel":true ou false,',
+  ' "variosCupons":true se a imagem tiver MAIS DE UM cupom/nota, senão false}',
   'Regras:',
   '- A chave de acesso tem 44 dígitos em cupom de loja (NFC-e) e nota de produto',
   '  (NF-e), e 50 dígitos em nota de serviço (NFS-e de clínica, academia, salão).',
@@ -65,6 +66,8 @@ const INSTRUCAO = [
   '- NÃO use o valor pago no cartão nem o subtotal de itens.',
   '- Se não conseguir ler um campo com certeza, use null. Nunca invente.',
   '- "legivel": false se a foto estiver borrada ou cortada demais para conferir.',
+  '- "variosCupons": true quando houver mais de um documento fiscal na mesma',
+  '  imagem. Nesse caso preencha os campos do PRIMEIRO cupom e marque o campo.',
 ].join('\n');
 
 /** "1.234,56" -> 123456. Devolve null para qualquer coisa que não seja valor. */
@@ -115,12 +118,7 @@ function lerJson(resposta) {
   const limpo = texto.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   const ini = limpo.indexOf('{');
   const fim = limpo.lastIndexOf('}');
-  if (ini === -1 || fim === -1) {
-    // O erro carrega o que veio: sem isso, diagnosticar vira adivinhacao.
-    const tipos = (resposta.content || []).map((b) => b.type).join(',') || 'nenhum';
-    throw new Error('resposta sem JSON [parou=' + resposta.stop_reason +
-      '] [blocos=' + tipos + '] [texto=' + texto.slice(0, 180).replace(/\s+/g, ' ') + ']');
-  }
+  if (ini === -1 || fim === -1) throw new Error('resposta sem JSON');
   return JSON.parse(limpo.slice(ini, fim + 1));
 }
 
@@ -142,7 +140,7 @@ async function lerCupom(buffer) {
 
     const resposta = await chamar({
       model: MODELO,
-      max_tokens: 2000,
+      max_tokens: 400,
       messages: [{
         role: 'user',
         content: [
@@ -174,6 +172,9 @@ async function lerCupom(buffer) {
       cnpj: j.cnpj ? String(j.cnpj).replace(/\D/g, '') : null,
       dataEmissao: j.dataEmissao || null,
       legivel: j.legivel !== false,
+      // Foto com mais de um cupom não pode ter o valor corrigido sozinho: o
+      // valor lido pode ser de outro documento que não o da chave cadastrada.
+      variosCupons: j.variosCupons === true,
       tokens: { entrada: uso.input_tokens, saida: uso.output_tokens },
     };
   } catch (e) {
