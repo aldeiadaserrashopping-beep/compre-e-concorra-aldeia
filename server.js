@@ -541,31 +541,70 @@ const server = http.createServer(async (req, res) => {
       // da chave e lista de lojas participantes. O que não for lido com
       // certeza fica como está e sai no relatório para olho humano.
       //
+      // DUAS leituras têm de coincidir. Em 04/12 a mesma foto foi lida duas
+      // vezes e deu resposta diferente: num cupom o leitor devolveu o número do
+      // cartão como se fosse chave, e numa nota de serviço trocou um dígito do
+      // CNPJ (…57802761 em vez de …57902761). Uma leitura só não é prova. Com
+      // duas, o erro teria de se repetir igual — e erro de leitura não costuma
+      // repetir. O que divergir não é gravado: sai no relatório para olho
+      // humano, que é o comportamento certo quando não há certeza.
+      //
       // aplicar=false (padrão) só mostra o que seria gravado.
+      // manual: [{ id, cnpjEmitente }] grava origem conferida a olho, pela
+      // mesma porta (completarOrigem valida loja participante do mesmo jeito).
       if (req.method === 'POST' && p === '/api/v1/admin/leitura/origem') {
         const d = await body(req);
         const aplicar = d.aplicar === true;
+        const manual = Array.isArray(d.manual) ? d.manual : [];
         const ocr = require('./ocr');
         const ia = require('./ocr-ia');
+
+        const manuais = [];
+        for (const m of manual) {
+          try {
+            const nova = await svc.completarOrigem(m.id,
+              { chaveNfe: m.chaveNfe, cnpjEmitente: m.cnpjEmitente },
+              `moderacao-manual (${usuario})`, ip);
+            manuais.push({ id: m.id, resultado: 'gravada',
+              gravou: { chaveNfe: nova.chaveNfe, cnpjEmitente: nova.cnpjEmitente } });
+          } catch (e) { manuais.push({ id: m.id, resultado: `recusada — ${e.message}` }); }
+        }
+
         const alvo = (await store.listarNotas(null, CAMPANHA.id))
           .filter(n => !n.chaveNfe && !n.cnpjEmitente
                        && ['APROVADA', 'EM_ANALISE'].includes(n.status));
         const saida = [];
+        const ler = async (bytes) => {
+          let l = ia.configurado() ? await ia.lerCupom(bytes) : { ok: false, erro: 'IA desligada' };
+          if (!l.ok) l = await ocr.lerCupom(bytes);
+          return l;
+        };
         for (const n of alvo) {
           const linha = { id: n.id, status: n.status, valorCents: n.valorTotalCents };
           const foto = await store.getFoto(n.id);
           if (!foto) { saida.push({ ...linha, resultado: 'sem foto' }); continue; }
-          let leitura = ia.configurado() ? await ia.lerCupom(foto.bytes) : { ok: false, erro: 'IA desligada' };
-          if (!leitura.ok) leitura = await ocr.lerCupom(foto.bytes);
-          if (!leitura.ok) { saida.push({ ...linha, resultado: `leitura falhou: ${leitura.erro}` }); continue; }
+          const l1 = await ler(foto.bytes);
+          if (!l1.ok) { saida.push({ ...linha, resultado: `leitura falhou: ${l1.erro}` }); continue; }
+          const l2 = await ler(foto.bytes);
+          if (!l2.ok) { saida.push({ ...linha, resultado: `2ª leitura falhou: ${l2.erro}` }); continue; }
 
-          const chave = (leitura.chavesLidas || [])[0] || null;
-          const cnpj = leitura.cnpj && String(leitura.cnpj).replace(/\D/g, '').length === 14
-            ? String(leitura.cnpj).replace(/\D/g, '') : null;
-          linha.leitor = leitura.via || 'tesseract';
+          const soDigitos = (v) => { const s = String(v || '').replace(/\D/g, ''); return s || null; };
+          const ch = (l) => (l.chavesLidas || [])[0] || null;
+          const cn = (l) => { const s = soDigitos(l.cnpj); return s && s.length === 14 ? s : null; };
+          // Só sobrevive o que as duas leituras disseram igual.
+          const chave = ch(l1) && ch(l1) === ch(l2) ? ch(l1) : null;
+          const cnpj = cn(l1) && cn(l1) === cn(l2) ? cn(l1) : null;
+
+          linha.leitor = l1.via || 'tesseract';
           linha.chaveLida = chave;
           linha.cnpjLido = cnpj;
-          if (!chave && !cnpj) { saida.push({ ...linha, resultado: 'nada legível na foto' }); continue; }
+          linha.divergiu = { chave: ch(l1) !== ch(l2), cnpj: cn(l1) !== cn(l2) };
+          if (!chave && !cnpj) {
+            const motivo = (ch(l1) || ch(l2) || cn(l1) || cn(l2))
+              ? 'as duas leituras não bateram — confira a olho'
+              : 'nada legível na foto';
+            saida.push({ ...linha, resultado: motivo }); continue;
+          }
           if (!aplicar) { saida.push({ ...linha, resultado: 'pronta para gravar' }); continue; }
 
           // Chave primeiro: ela prova a nota inteira e traz o CNPJ dentro.
@@ -583,7 +622,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, {
           aplicar, encontradas: saida.length,
           gravadas: saida.filter(r => r.resultado === 'gravada').length,
-          resultado: saida,
+          manuais, resultado: saida,
         });
       }
 
