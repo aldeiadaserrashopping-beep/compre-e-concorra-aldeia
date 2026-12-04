@@ -107,9 +107,13 @@ async function enviarNota(participanteId, nota, ip, userAgent) {
       console.log('NOTA RECUSADA - CNPJ fora da lista:', cnpj);
       throw err('E-NOTA-04', 'Loja não participante.');
     }
-    // Data no período (RN-09): usa data informada (dia) ou o mês da chave
+    // Data no período (RN-09): usa data informada (dia) ou o mês da chave.
+    // A chave da NFS-e não traz o mês, então para ela a data é obrigatória —
+    // sem isso uma nota de serviço de fora do período passaria sem conferência.
     const inicioMes = campanha.dataInicio.slice(0, 7);
     const fimMes = campanha.dataFim.slice(0, 7);
+    if (!nota.dataCompra && !anoMesNota)
+      throw err('E-NOTA-14', 'Informe a data da nota.');
     if (nota.dataCompra) {
       if (nota.dataCompra < campanha.dataInicio || nota.dataCompra > campanha.dataFim)
         throw err('E-NOTA-03', 'Data da compra fora do período da campanha.');
@@ -153,14 +157,23 @@ async function enviarNota(participanteId, nota, ip, userAgent) {
 }
 
 // Aceita apenas dataURL de imagem; devolve buffer + mime já validados.
+/**
+ * Aceita foto OU PDF.
+ *
+ * O PDF entrou porque clínica, academia e salão emitem NFS-e, que o cliente
+ * recebe como PDF — e o campo só aceitava imagem, então a pessoa simplesmente
+ * não conseguia anexar nada. Foi o que travou a cliente da Dermaviva.
+ * PDF não passa pela leitura automática (ela lê imagem), então essas notas vão
+ * para a fila humana — o que é correto, e melhor do que recusar o cadastro.
+ */
 function decodificarFoto(fotoBase64) {
-  const m = /^data:(image\/(png|jpe?g|webp));base64,(.+)$/i.exec(String(fotoBase64));
-  if (!m) throw err('E-UP-01', 'Formato de imagem inválido (use JPG/PNG/WEBP).');
-  const buffer = Buffer.from(m[3], 'base64');
+  const m = /^data:(image\/(?:png|jpe?g|webp)|application\/pdf);base64,(.+)$/i.exec(String(fotoBase64));
+  if (!m) throw err('E-UP-01', 'Envie uma foto (JPG/PNG) ou o PDF da nota.');
+  const buffer = Buffer.from(m[2], 'base64');
   if (!buffer.length) throw err('E-UP-01', 'Imagem vazia.');
   if (buffer.length > LIMITE_FOTO_BYTES)
-    throw err('E-UP-02', 'A foto excede 6 MB. Tire a foto novamente com menos zoom.');
-  return { mime: m[1].toLowerCase().replace('image/jpeg', 'image/jpeg'), buffer };
+    throw err('E-UP-02', 'O arquivo excede 6 MB. Tire a foto com menos zoom, ou envie o PDF.');
+  return { mime: m[1].toLowerCase(), buffer };
 }
 
 // ---------- LEITURA AUTOMÁTICA DA FOTO ----------
