@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS nota_fiscal (
   id                   TEXT PRIMARY KEY,
   campanha_id          TEXT        NOT NULL REFERENCES campanha(id),
   participante_id      TEXT        NOT NULL REFERENCES participante(id) ON DELETE CASCADE,
-  chave_nfe            TEXT UNIQUE,                       -- RN-05: nota única em todo o sistema
+  chave_nfe            TEXT,                              -- RN-05: unicidade no índice parcial abaixo
   cnpj_emitente        TEXT,
   valor_total_cents    BIGINT      NOT NULL,
   valor_elegivel_cents BIGINT      NOT NULL,
@@ -103,6 +103,11 @@ CREATE TABLE IF NOT EXISTS nota_fiscal (
   analisado_em         TIMESTAMPTZ,
   criado_em            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Unicidade da chave apenas entre notas VIVAS (em análise ou aprovada).
+-- Nota recusada libera a chave: sem isso, quem cadastrava errado e era recusado
+-- ficava impedido de reenviar a mesma nota corrigida.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_chave_nfe_viva ON nota_fiscal (chave_nfe)
+  WHERE chave_nfe IS NOT NULL AND status IN ('EM_ANALISE','APROVADA');
 CREATE INDEX IF NOT EXISTS idx_nota_part   ON nota_fiscal(participante_id);
 CREATE INDEX IF NOT EXISTS idx_nota_status ON nota_fiscal(status);
 
