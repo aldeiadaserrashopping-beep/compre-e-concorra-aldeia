@@ -408,6 +408,10 @@ const server = http.createServer(async (req, res) => {
           valorValidado: core.fromCents(notas.filter(n => n.status === 'APROVADA').reduce((t, n) => t + n.valorElegivelCents, 0)),
           participantes: pc[0].c,
           cadastrosPlataforma: (await store.listarParticipantes(null)).length,
+          // De onde vem o movimento: valor aprovado por família e por segmento,
+          // com o percentual sobre o total — é a pergunta que a coordenação faz.
+          porFamilia: agrupar(notas, 'familia'),
+          porSegmento: agrupar(notas, 'segmento'),
         };
         if (campanha.modalidade === 'COMPRE_GANHE') {
           const e = await store.contarBrindes(campanha.id);
@@ -541,6 +545,7 @@ const server = http.createServer(async (req, res) => {
           valorElegivel: core.fromCents(n.valorElegivelCents), fotoUrl: `/api/v1/admin/notas/${n.id}/foto`,
           participanteNome: (quem.get(n.participanteId) || {}).nome || '—',
           participanteCpf: (quem.get(n.participanteId) || {}).cpf || '',
+          ...segmentoDaNota(n.cnpjEmitente),
         })));
       }
       if (req.method === 'GET' && p === '/api/v1/admin/participantes') {
@@ -647,6 +652,39 @@ function serveFile(res, rel, type) {
   } catch { res.writeHead(404); res.end('Not found'); }
 }
 function pub(c, m) { const e = new Error(m); e.publico = true; e.codigo = c; return e; }
+
+/**
+ * Segmento e família de uma nota, a partir do CNPJ emitente.
+ *
+ * O segmento fino já estava cadastrado em cada loja (o texto antes do "·" em
+ * lojasNomes). A família agrupa em três — Alimentação, Varejo, Serviços e
+ * saúde — que é como a coordenação pergunta de onde vem o movimento.
+ */
+function segmentoDaNota(cnpj) {
+  if (!cnpj) return { segmento: 'Sem CNPJ', familia: 'Sem CNPJ' };
+  const l = (CAMPANHA.lojasNomes || {})[cnpj];
+  if (!l) return { segmento: 'Não cadastrada', familia: 'Não cadastrada' };
+  const segmento = String(l.razao || '').split('·')[0].trim() || 'Outros';
+  const familia = (CAMPANHA.familiasPorSegmento || {})[segmento] || 'Outros';
+  return { segmento, familia, loja: l.nome };
+}
+
+/** Agrupa notas aprovadas por chave (segmento ou família), com valor e %. */
+function agrupar(notas, campo) {
+  const aprovadas = notas.filter(n => n.status === 'APROVADA');
+  const total = aprovadas.reduce((t, n) => t + n.valorElegivelCents, 0);
+  const mapa = new Map();
+  for (const n of aprovadas) {
+    const k = segmentoDaNota(n.cnpjEmitente)[campo];
+    const atual = mapa.get(k) || { chave: k, notas: 0, valorCents: 0 };
+    atual.notas += 1; atual.valorCents += n.valorElegivelCents;
+    mapa.set(k, atual);
+  }
+  return [...mapa.values()]
+    .map(x => ({ ...x, valor: core.fromCents(x.valorCents),
+                 percentual: total ? Math.round((x.valorCents / total) * 1000) / 10 : 0 }))
+    .sort((a, b) => b.valorCents - a.valorCents);
+}
 
 // Escape CSV conforme SCPC: aspas duplas como delimitador opcional; obrigatório
 // quando o conteúdo tiver vírgula (ex.: "Razão Social, ME"). Aspas internas são duplicadas.
