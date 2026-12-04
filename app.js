@@ -202,13 +202,30 @@ async function enviarNota() {
 }
 
 const UF = {'11':'RO','12':'AC','13':'AM','14':'RR','15':'PA','16':'AP','17':'TO','21':'MA','22':'PI','23':'CE','24':'RN','25':'PB','26':'PE','27':'AL','28':'SE','29':'BA','31':'MG','32':'ES','33':'RJ','35':'SP','41':'PR','42':'SC','43':'RS','50':'MS','51':'MT','52':'GO','53':'DF'};
-const extrairChave = (t) => { const m = String(t).match(/(\d{44})/); return m ? m[1] : null; };
+// 50 dígitos (NFS-e de serviço) antes de 44: procurar 44 primeiro truncaria
+// uma chave de 50 nos seus 44 dígitos iniciais.
+const extrairChave = (t) => {
+  const s = String(t);
+  const m50 = s.match(/(\d{50})/);
+  if (m50) return m50[1];
+  const m = s.match(/(\d{44})/);
+  return m ? m[1] : null;
+};
 function lerChave() {
   const chave = extrairChave($('n-chave').value), box = $('n-lido');
   if (!chave) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+
+  // Nota de serviço (NFS-e, 50 dígitos): o CNPJ do prestador fica em outra
+  // posição e a chave não carrega o mês de emissão — por isso a data é pedida.
+  if (chave.length === 50) {
+    const cnpj = chave.slice(9, 23);
+    $('n-cnpj').value = cnpj;
+    box.textContent = `Nota de serviço lida: CNPJ ${cnpj}. Informe o valor, a data da nota e anexe a foto ou o PDF.`;
+    return;
+  }
   const cnpj = chave.slice(6, 20), aa = chave.slice(2, 4), mm = chave.slice(4, 6), uf = UF[chave.slice(0, 2)] || '?';
   $('n-cnpj').value = cnpj;
-  box.classList.remove('hidden');
   box.textContent = `QR lido: CNPJ ${cnpj} · ${uf} · emissão ${mm}/20${aa}. Informe o valor e anexe a foto.`;
 }
 
