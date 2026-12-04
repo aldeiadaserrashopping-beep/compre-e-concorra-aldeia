@@ -5,14 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Aldeia Premia · Painel Administrativo</title>
+<link rel="icon" href="/icone.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
   /* Nohemi — tipografia oficial da marca (Manual de Identidade Visual, seção 4).
-     Servida a partir do site institucional do shopping, que já a publica com
-     CORS liberado. Evita duplicar o arquivo e mantém uma origem única da fonte.
-     Usada só em títulos e chamadas; o texto corrido é Montserrat Regular.
-     A Montserrat fica como reserva da Nohemi se o site institucional cair. */
+     Servida a partir do site institucional do shopping. Usada só em títulos e
+     números; texto corrido é Montserrat, conforme orientação do design. */
   @font-face{font-family:'Nohemi';font-style:normal;font-weight:300;font-display:swap;
     src:url('https://shoppingaldeiadaserra.com.br/fonts/Nohemi-Light.woff') format('woff')}
   @font-face{font-family:'Nohemi';font-style:normal;font-weight:400;font-display:swap;
@@ -26,107 +25,177 @@
 </style>
 <style>
   :root{
-    --verde:#2f3327;--musgo:#535949;--dourado:#bda275;--dourado-esc:#9c8355;--areia:#d6c4a8;
-    --terracota:#995531;--creme:#f7f4ee;--branco:#fffdf9;--linha:#e7e0d3;--txt:#2b2f26;--suave:#6f6a5e;
-    --serif:'Nohemi','Montserrat',-apple-system,Segoe UI,Roboto,sans-serif;--sans:'Montserrat',-apple-system,Segoe UI,Roboto,sans-serif;
+    --verde:#2f3327; --musgo:#535949; --dourado:#bda275; --dourado-esc:#9c8355;
+    --areia:#d6c4a8; --terracota:#995531; --creme:#f6f3ec; --branco:#fffdf9;
+    --linha:#e7e0d3; --txt:#2b2f26; --suave:#736e62;
+    --ok:#3a5a34; --ok-bg:#eef4ec; --erro:#8f3d20; --erro-bg:#fbeee8;
+    --serif:'Nohemi','Montserrat',-apple-system,Segoe UI,Roboto,sans-serif;
+    --sans:'Montserrat',-apple-system,Segoe UI,Roboto,sans-serif;
+    --sombra:0 1px 2px rgba(47,51,39,.04), 0 8px 28px -20px rgba(47,51,39,.35);
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--creme);color:var(--txt);font-family:var(--sans);font-weight:300}
-  header{background:var(--verde);color:var(--areia);border-bottom:3px solid var(--dourado)}
-  .bar{max-width:1000px;margin:0 auto;padding:16px 26px;display:flex;align-items:center;justify-content:space-between}
-  .bar .brand{display:flex;align-items:center;gap:14px}
-  /* Sem filtro de cor: o ícone da marca é colorido, e brightness(0)+invert(1)
-     transformava ele num quadrado branco sólido sobre o verde do cabeçalho. */
-  .bar img{height:36px}
-  .bar .brand span{font-family:var(--serif);font-size:20px;color:#fff}
-  .bar .tag{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dourado);border:1px solid rgba(189,162,117,.4);padding:5px 12px;border-radius:20px}
-  main{max-width:1000px;margin:34px auto;padding:0 26px}
-  .card{background:var(--branco);border:1px solid var(--linha);border-radius:16px;padding:28px;margin-bottom:22px;box-shadow:0 10px 40px -26px rgba(47,51,39,.4)}
-  .card h2{font-family:var(--serif);font-size:24px;color:var(--verde);margin:0 0 14px}
-  .hint{color:var(--suave);font-size:14px;margin:-6px 0 16px}
-  label{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--musgo);margin:14px 0 6px}
-  input,select{width:100%;padding:12px 14px;border:1px solid var(--linha);border-radius:10px;font-size:15px;font-family:var(--sans);background:var(--creme)}
-  input:focus,select:focus{outline:none;border-color:var(--dourado);background:#fff}
-  .row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:120px}
-  .btn{background:var(--verde);color:var(--areia);border:none;padding:12px 22px;border-radius:26px;font-size:14px;letter-spacing:.03em;cursor:pointer;margin-top:16px;font-family:var(--sans)}
-  .btn:hover{background:#3c4231}
-  .btn.gold{background:var(--dourado);color:var(--verde)}.btn.gold:hover{background:var(--dourado-esc)}
-  .btn.ghost{background:transparent;color:var(--musgo);border:1px solid var(--linha)}
-  .btn.sm{padding:6px 12px;margin:2px 0;border-radius:8px;font-size:13px}
-  .msg{padding:12px 16px;border-radius:10px;margin-top:14px;font-size:14px}
-  .ok{background:#eef4ec;color:#3a5a34;border:1px solid #d5e3d0}
-  .err{background:#fbeee8;color:#8f3d20;border:1px solid #f0d8cc}
+  html,body{overflow-x:hidden}
+  body{margin:0;background:var(--creme);color:var(--txt);font-family:var(--sans);
+       font-weight:400;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+
+  /* ---------- Barra superior ---------- */
+  header{position:sticky;top:0;z-index:20;background:var(--verde);
+         border-bottom:1px solid rgba(189,162,117,.35)}
+  .bar{max-width:1180px;margin:0 auto;padding:14px 26px;display:flex;
+       align-items:center;justify-content:space-between;gap:16px}
+  .bar .brand{display:flex;align-items:center;gap:13px;min-width:0}
+  .bar img{height:34px;flex:none}
+  .bar .tit{font-family:var(--serif);font-size:17px;color:#fff;letter-spacing:.01em;
+            white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar .dir{display:flex;align-items:center;gap:12px;flex:none}
+  .tag{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--areia);
+       border:1px solid rgba(189,162,117,.45);padding:5px 11px;border-radius:20px;white-space:nowrap}
+  .sair{background:none;border:1px solid rgba(255,255,255,.22);color:var(--areia);
+        font-family:var(--sans);font-size:12.5px;padding:6px 13px;border-radius:20px;cursor:pointer}
+  .sair:hover{background:rgba(255,255,255,.08);color:#fff}
+
+  main{max-width:1180px;margin:30px auto 60px;padding:0 26px}
+
+  /* ---------- Cartões ---------- */
+  .card{background:var(--branco);border:1px solid var(--linha);border-radius:14px;
+        padding:26px 28px;margin-bottom:20px;box-shadow:var(--sombra)}
+  .card h2{font-family:var(--serif);font-size:21px;font-weight:500;color:var(--verde);
+           margin:0 0 4px;letter-spacing:.005em}
+  .card h2::after{content:'';display:block;width:34px;height:2px;background:var(--dourado);
+                  margin-top:9px;border-radius:2px}
+  .hint{color:var(--suave);font-size:13.5px;margin:14px 0 18px;max-width:72ch}
   small.help{color:var(--suave);font-size:12.5px}
-  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-  .metric{background:var(--verde);color:var(--areia);border-radius:14px;padding:18px;text-align:center;font-size:13px}
-  .metric b{display:block;font-family:var(--serif);font-size:28px;color:#fff;margin-top:4px}
-  table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
-  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--linha)}
-  th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--musgo);font-weight:600}
-  .chip{padding:3px 10px;border-radius:12px;font-size:11px;font-weight:600}
-  .APROVADA{background:#e7f1e3;color:#3a5a34}.REJEITADA{background:#fbe4dc;color:#8f3d20}
-  .EM_ANALISE{background:#f6ecd6;color:#7a5a12}.CANCELADA{background:#ece9e2;color:#6f6a5e}
+
+  /* ---------- Indicadores ---------- */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px}
+  .metric{position:relative;background:var(--creme);border:1px solid var(--linha);
+          border-radius:11px;padding:15px 16px 14px;overflow:hidden}
+  .metric::before{content:'';position:absolute;inset:0 auto 0 0;width:3px;background:var(--dourado)}
+  .metric{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--suave);font-weight:600}
+  .metric b{display:block;font-family:var(--serif);font-size:25px;font-weight:500;
+            color:var(--verde);margin-top:5px;letter-spacing:0;text-transform:none}
+
+  /* ---------- Formulários ---------- */
+  label{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;
+        color:var(--musgo);font-weight:600;margin:16px 0 6px}
+  input,select{width:100%;height:42px;padding:0 13px;border:1px solid var(--linha);
+               border-radius:9px;font-size:14.5px;font-family:var(--sans);
+               background:var(--creme);color:var(--txt)}
+  select{cursor:pointer}
+  input:focus,select:focus{outline:2px solid rgba(189,162,117,.4);outline-offset:1px;
+                           border-color:var(--dourado);background:#fff}
+  .row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:120px}
+  .filtros{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:18px}
+
+  /* ---------- Botões ---------- */
+  .btn{background:var(--verde);color:var(--areia);border:1px solid var(--verde);
+       padding:11px 22px;border-radius:24px;font-size:14px;letter-spacing:.02em;
+       cursor:pointer;margin-top:16px;font-family:var(--sans);font-weight:500;
+       transition:background .15s, transform .05s}
+  .btn:hover{background:#3b4132}
+  .btn:active{transform:translateY(1px)}
+  .btn.gold{background:var(--dourado);border-color:var(--dourado);color:var(--verde)}
+  .btn.gold:hover{background:var(--dourado-esc);border-color:var(--dourado-esc);color:#fff}
+  .btn.ghost{background:transparent;color:var(--musgo);border-color:var(--linha)}
+  .btn.ghost:hover{background:var(--creme);border-color:var(--dourado)}
+  .btn.sm{padding:6px 13px;margin:2px 3px 2px 0;border-radius:8px;font-size:12.5px}
+
+  /* ---------- Mensagens ---------- */
+  .msg{padding:12px 16px;border-radius:10px;margin-top:14px;font-size:14px}
+  .ok{background:var(--ok-bg);color:var(--ok);border:1px solid #d5e3d0}
+  .err{background:var(--erro-bg);color:var(--erro);border:1px solid #f0d8cc}
+
+  /* ---------- Tabelas ---------- */
+  .tabela-rolavel{overflow-x:auto;margin:0 -4px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}
+  th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--linha);vertical-align:top}
+  th{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--musgo);
+     font-weight:700;background:var(--creme);white-space:nowrap}
+  tbody tr:hover{background:rgba(189,162,117,.06)}
+  tr:last-child td{border-bottom:none}
+
+  .chip{display:inline-block;padding:3px 11px;border-radius:12px;font-size:11px;
+        font-weight:600;letter-spacing:.02em;white-space:nowrap}
+  .APROVADA{background:var(--ok-bg);color:var(--ok)}
+  .REJEITADA{background:var(--erro-bg);color:var(--erro)}
+  .EM_ANALISE{background:#f6ecd6;color:#7a5a12}
+  .CANCELADA{background:#ece9e2;color:var(--suave)}
+
+  details{border-top:1px solid var(--linha);padding-top:12px;margin-top:16px}
+  details summary{cursor:pointer;color:var(--musgo);font-size:13px}
+  details[open] summary{margin-bottom:8px}
+  code{background:var(--creme);padding:2px 6px;border-radius:5px;font-size:12px}
+
   .hidden{display:none}
-  .backlink{display:inline-block;margin-top:10px;font-size:12px;color:var(--suave)}
+  .backlink{display:inline-block;margin-top:6px;font-size:12.5px;color:var(--suave)}
+
+  /* ---------- Entrar ---------- */
+  #login{max-width:420px;margin:56px auto;padding:32px}
+
+  @media(max-width:760px){
+    .bar{padding:12px 16px}
+    .bar .tit{font-size:15px}
+    main{padding:0 16px;margin-top:20px}
+    .card{padding:20px 18px;border-radius:12px}
+    .card h2{font-size:19px}
+    .tag{display:none}
+  }
 </style>
 </head>
 <body>
 <header>
   <div class="bar">
-    <div class="brand"><img src="/icone.svg" alt="Aldeia da Serra"><span>Aldeia Premia · Painel Administrativo</span></div>
-    <span class="tag">Acesso restrito</span>
+    <div class="brand">
+      <img src="/icone.svg" alt="Shopping Aldeia da Serra">
+      <span class="tit">Aldeia Premia · Painel Administrativo</span>
+    </div>
+    <div class="dir">
+      <span class="tag">Acesso restrito</span>
+      <button class="sair" onclick="sessionStorage.removeItem('aldeia_tok');location.reload()">Sair</button>
+    </div>
   </div>
 </header>
 
 <main>
   <!-- LOGIN -->
-  <div id="login" class="card" style="max-width:440px;margin:40px auto">
+  <div id="login" class="card">
     <h2>Entrar</h2>
     <p class="hint">Acesso exclusivo da administração da campanha.</p>
-    <label>E-mail</label><input id="a-email" autocomplete="username">
-    <label>Senha</label><input id="a-senha" type="password" autocomplete="current-password">
+    <label for="a-email">E-mail</label><input id="a-email" autocomplete="username">
+    <label for="a-senha">Senha</label><input id="a-senha" type="password" autocomplete="current-password">
     <button class="btn" onclick="adminLogin()">Acessar painel</button>
     <div id="a-msg"></div>
   </div>
 
   <!-- PAINEL -->
   <div id="painel" class="hidden">
-    <div class="card"><h2>Visão geral</h2><div class="kpis" id="a-kpis"></div></div>
-
-    <div class="card" id="card-estoque">
-      <h2>Estoque de brindes</h2>
-      <p class="hint">Baixa para saídas sem participante: divulgação, influenciador, unidade danificada.
-         O total de 300 unidades publicado no regulamento não muda — a saída fica registrada com o motivo.</p>
-      <div id="a-estoque-resumo"></div>
-      <div class="row" style="align-items:flex-end">
-        <div style="max-width:120px"><label for="bx-qtd">Quantidade</label>
-          <input id="bx-qtd" type="number" min="1" value="1"></div>
-        <div style="flex:2;min-width:240px"><label for="bx-motivo">Motivo</label>
-          <input id="bx-motivo" placeholder="Ex.: divulgação — influenciadora @fulana"></div>
-        <div><button class="btn" onclick="darBaixa()">Registrar baixa</button></div>
-      </div>
-      <div id="a-baixa-msg"></div>
-      <div id="a-baixas"></div>
+    <div class="card">
+      <h2>Visão geral</h2>
+      <p class="hint">Números da campanha ativa, recalculados a cada abertura do painel.</p>
+      <div class="kpis" id="a-kpis"></div>
     </div>
 
-    <div class="card" id="card-sefaz">
-      <h2>Conferir nota na SEFAZ</h2>
-      <p class="hint">Cole aqui o conteúdo do QR Code de um cupom (o endereço que abre quando você
-        aponta a câmera do celular para o QR da nota). O sistema consulta a SEFAZ-ES e mostra o valor,
-        a data e o CNPJ que a loja declarou. <b>Não grava nada e não altera nota nenhuma</b> — é só
-        conferência. Cupom que não for NFC-e a SEFAZ não encontra.</p>
-      <label for="sf-qr">Conteúdo do QR</label>
-      <input id="sf-qr" placeholder="https://app.sefaz.es.gov.br/ConsultaNFCe/qrcode.aspx?p=...">
-      <button class="btn" onclick="sondarSefaz()">Consultar SEFAZ</button>
-      <div id="a-sefaz-msg"></div>
+    <div class="card" id="card-origem">
+      <h2>De onde vem o movimento</h2>
+      <p class="hint">Valor aprovado por segmento das operações, sobre o total comprovado na campanha.
+         Só entram notas aprovadas.</p>
+      <div id="a-origem"></div>
     </div>
 
-    <div class="card"><h2>Moderação de notas</h2>
-      <p class="hint" id="a-notas-hint">Aprovar libera o brinde automaticamente quando o participante atinge o valor mínimo.</p>
-      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
-        <div style="flex:1;min-width:260px">
+    <div class="card">
+      <h2>Moderação de notas</h2>
+      <p class="hint" id="a-notas-hint">Aprovar libera o brinde automaticamente quando o participante
+        atinge o valor mínimo. Notas conferidas pela leitura automática já entram aprovadas.</p>
+      <div class="filtros">
+        <div style="flex:1;min-width:250px">
           <label for="a-campanha" style="margin-top:0">Campanha</label>
           <select id="a-campanha" onchange="listarNotas()"></select>
+        </div>
+        <div style="min-width:190px">
+          <label for="a-filtro-familia" style="margin-top:0">Segmento</label>
+          <select id="a-filtro-familia" onchange="listarNotas()">
+            <option value="">Todos os segmentos</option>
+          </select>
         </div>
         <div style="min-width:170px">
           <label for="a-filtro-status" style="margin-top:0">Situação</label>
@@ -139,35 +208,73 @@
           </select>
         </div>
       </div>
-      <div id="a-notas"></div>
+      <div class="tabela-rolavel"><div id="a-notas"></div></div>
     </div>
 
-    <div class="card">
-      <h2>Sorteio</h2>
-      <p class="hint">Faça o sorteio na plataforma online, entre os Números da Sorte válidos, e informe aqui o <b>número sorteado</b> (até 5 dígitos). O sistema localiza o ganhador, aplica a aproximação e define o 2º ganhador (participante distinto), conforme a Cláusula 9 do regulamento.</p>
-      <div class="row">
-        <div style="max-width:220px"><label>Número sorteado</label><input id="num-sorteado" maxlength="5" inputmode="numeric" placeholder="ex.: 04821"></div>
+    <div class="card" id="card-estoque">
+      <h2>Estoque de brindes</h2>
+      <p class="hint">Baixa para saídas sem participante: divulgação, influenciador, unidade danificada.
+         O total de 300 unidades publicado no regulamento não muda — a saída fica registrada com o motivo.</p>
+      <div id="a-estoque-resumo"></div>
+      <div class="row" style="align-items:flex-end;margin-top:16px">
+        <div style="max-width:130px"><label for="bx-qtd" style="margin-top:0">Quantidade</label>
+          <input id="bx-qtd" type="number" min="1" value="1"></div>
+        <div style="flex:2;min-width:240px"><label for="bx-motivo" style="margin-top:0">Motivo</label>
+          <input id="bx-motivo" placeholder="Ex.: divulgação — influenciadora @fulana"></div>
+        <div><button class="btn" onclick="darBaixa()">Registrar baixa</button></div>
       </div>
-      <button class="btn gold" onclick="apurar()">Executar apuração</button>
-      <div id="a-sorteio"></div>
+      <div id="a-baixa-msg"></div>
+      <div class="tabela-rolavel"><div id="a-baixas"></div></div>
+    </div>
+
+    <div class="card" id="card-sefaz">
+      <h2>Conferir nota na SEFAZ</h2>
+      <p class="hint">Cole o conteúdo do QR Code de um cupom — o endereço que abre quando você aponta a
+        câmera para o QR da nota. O sistema consulta a SEFAZ-ES e mostra valor, data e CNPJ declarados
+        pela loja. <b>Não grava nada e não altera nota nenhuma.</b> Cupom que não for NFC-e a SEFAZ não encontra.</p>
+      <label for="sf-qr" style="margin-top:0">Conteúdo do QR</label>
+      <input id="sf-qr" placeholder="http://app.sefaz.es.gov.br/ConsultaNFCe/qrcode.aspx?p=...">
+      <button class="btn" onclick="sondarSefaz()">Consultar SEFAZ</button>
+      <div id="a-sefaz-msg"></div>
     </div>
 
     <div class="card">
-      <h2>Lista de Participantes · SCPC</h2>
-      <p class="hint">Arquivo para a <b>Prestação de Contas</b> na SPA (aba "Apurações"), no layout exigido
-        pela Nota 23 do SCPC: CSV, separador vírgula, cabeçalho
-        <code>cpf,cnpj,nome,numero_serie,elemento_sorteavel,data_hora_participacao,email,telefone,estrangeiro</code>.
-        Gera <b>uma linha por Número da Sorte ativo</b>. Valide antes de enviar.</p>
-      <button class="btn ghost" onclick="validarSCPC()">1. Validar lista</button>
-      <a class="btn gold" style="display:inline-block;text-decoration:none" id="a-scpc" href="#">2. Baixar CSV do SCPC</a>
-      <div id="a-scpc-msg"></div>
-    </div>
-
-    <div class="card"><h2>Auditoria</h2>
+      <h2>Auditoria</h2>
+      <p class="hint">A trilha é encadeada por hash: alterar um registro antigo quebra a cadeia e o
+        painel aponta onde. É a prova que sustenta a prestação de contas.</p>
       <button class="btn ghost" onclick="verAuditoria()">Verificar integridade da cadeia</button>
       <a class="btn ghost" style="display:inline-block;text-decoration:none" id="a-export" href="#">Exportar participantes (CSV)</a>
-      <div id="a-aud"></div>
+      <div class="tabela-rolavel"><div id="a-aud"></div></div>
     </div>
+
+    <div class="card">
+      <h2>Campanha de sorteio</h2>
+      <p class="hint">Ferramentas da campanha das bicicletas, já encerrada. Ficam guardadas aqui
+        porque a prestação de contas na SPA ainda pode exigi-las.</p>
+      <details>
+        <summary>Abrir apuração e lista do SCPC</summary>
+
+        <label for="num-sorteado">Número sorteado na plataforma</label>
+        <div class="row">
+          <div style="max-width:220px">
+            <input id="num-sorteado" maxlength="5" inputmode="numeric" placeholder="ex.: 04821">
+          </div>
+        </div>
+        <p class="hint">O sistema localiza o ganhador, aplica a aproximação e define o 2º ganhador
+          (participante distinto), conforme a Cláusula 9 do regulamento.</p>
+        <button class="btn gold" onclick="apurar()">Executar apuração</button>
+        <div id="a-sorteio"></div>
+
+        <p class="hint" style="margin-top:26px">Lista para a <b>Prestação de Contas</b> na SPA (aba
+          "Apurações"), no layout da Nota 23 do SCPC: CSV, separador vírgula, cabeçalho
+          <code>cpf,cnpj,nome,numero_serie,elemento_sorteavel,data_hora_participacao,email,telefone,estrangeiro</code>.
+          Uma linha por Número da Sorte ativo. Valide antes de enviar.</p>
+        <button class="btn ghost" onclick="validarSCPC()">1. Validar lista</button>
+        <a class="btn gold" style="display:inline-block;text-decoration:none" id="a-scpc" href="#">2. Baixar CSV do SCPC</a>
+        <div id="a-scpc-msg"></div>
+      </details>
+    </div>
+
     <a class="backlink" href="/">← voltar ao site da campanha</a>
   </div>
 </main>

@@ -1,4 +1,6 @@
 'use strict';
+// R$ 13.456,78 — com separador de milhar, como se escreve dinheiro em português.
+const money = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 /**
  * Terminal do balcão de retirada — Natal Luz 2026.
  *
@@ -113,19 +115,19 @@ function desenhar(d) {
   } else if (podeEntregar) {
     box.className = 'situacao pode';
     box.innerHTML = `<div class="icone">🎁</div><h2>Pode retirar</h2>
-      <p>${escapar(d.participante.nome)} atingiu R$ ${d.valorElegivel.toFixed(2).replace('.', ',')} em compras válidas.</p>`;
+      <p>${escapar(d.participante.nome)} atingiu ${money(d.valorElegivel)} em compras válidas.</p>`;
   } else {
     box.className = 'situacao nao';
-    const falta = d.faltam.toFixed(2).replace('.', ',');
+    const falta = money(d.faltam);
     box.innerHTML = `<div class="icone">✕</div><h2>Ainda não pode retirar</h2>
-      <p>Faltam R$ ${falta} em compras válidas para atingir o mínimo de
-      R$ ${d.minimo.toFixed(2).replace('.', ',')}.</p>`;
+      <p>Faltam ${falta} em compras válidas para atingir o mínimo de
+      ${money(d.minimo)}.</p>`;
   }
 
   $('dados').innerHTML = [
     ['Cliente', escapar(d.participante.nome)],
     ['CPF', escapar(d.participante.cpf)],
-    ['Acumulado válido', 'R$ ' + d.valorElegivel.toFixed(2).replace('.', ',')],
+    ['Acumulado válido', money(d.valorElegivel)],
     ['Telefone', escapar(d.participante.telefone || '—')],
   ].map(([r, v]) => `<div class="dado"><span>${r}</span><b>${v}</b></div>`).join('');
 
@@ -138,7 +140,7 @@ function desenhar(d) {
     <tr>
       <td>${escapar(n.loja || n.cnpjEmitente || '—')}</td>
       <td>${n.dataCompra ? dataBr(n.dataCompra) : '—'}</td>
-      <td>R$ ${Number(n.valor).toFixed(2).replace('.', ',')}</td>
+      <td>${money(n.valor)}</td>
       <td><span class="tag ${escapar(n.status)}">${rotulo(n.status)}</span>
         ${n.motivoRejeicao ? '<br><small>' + escapar(n.motivoRejeicao) + '</small>' : ''}</td>
       <td><a class="foto" href="/api/v1/balcao/notas/${encodeURIComponent(n.id)}/foto?token=${encodeURIComponent(TOKEN)}"
