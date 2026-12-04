@@ -44,13 +44,14 @@ const LARGURA_ENVIO = 1600;
 const configurado = () => !!process.env.ANTHROPIC_API_KEY;
 
 const INSTRUCAO = [
-  'Esta imagem é um cupom fiscal brasileiro (NFC-e) ou uma DANFE.',
+  'Esta imagem é um documento fiscal brasileiro: cupom de loja (NFC-e), DANFE',
+  'de NF-e, ou nota de serviço (NFS-e de clínica, academia, salão, ótica).',
   'Transcreva EXATAMENTE o que está impresso, sem calcular nada e sem supor.',
   'Responda só com JSON, sem texto antes ou depois, neste formato:',
   '{"chave":"só os dígitos da chave de acesso, sem espaços, ou null",',
   ' "valorTotal":"como impresso, ex 1.234,56, ou null",',
   ' "valorAPagar":"como impresso, ou null",',
-  ' "cnpj":"só dígitos ou null",',
+  ' "cnpj":"CNPJ de QUEM EMITIU (a loja/prestador), só dígitos, ou null",',
   ' "dataEmissao":"AAAA-MM-DD ou null",',
   ' "legivel":true ou false,',
   ' "variosCupons":true se a imagem tiver MAIS DE UM cupom/nota, senão false}',
@@ -64,6 +65,8 @@ const INSTRUCAO = [
   '- "valorAPagar" é a linha rotulada Valor a pagar (depois do desconto).',
   '- Se o cupom traz só um dos dois, preencha o que existe e deixe o outro null.',
   '- NÃO use o valor pago no cartão nem o subtotal de itens.',
+  '- NUNCA devolva o CNPJ/CPF do consumidor nem o da empresa que desenvolveu o',
+  '  sistema do caixa. O emitente é o nome que encabeça o documento.',
   '- Se não conseguir ler um campo com certeza, use null. Nunca invente.',
   '- "legivel": false se a foto estiver borrada ou cortada demais para conferir.',
   '- "variosCupons": true quando houver mais de um documento fiscal na mesma',
@@ -140,7 +143,10 @@ async function lerCupom(buffer) {
 
     const resposta = await chamar({
       model: MODELO,
-      max_tokens: 400,
+      // Folga grande de propósito: com 400 a resposta já chegou cortada no meio
+      // do JSON e a leitura virou "resposta sem JSON" — um erro caro para
+      // economizar centavos.
+      max_tokens: 2000,
       messages: [{
         role: 'user',
         content: [
