@@ -129,9 +129,36 @@ function validarDVChave(chave43) {
   return dv;
 }
 
+/**
+ * Chave da NFS-e (nota de SERVIÇO, padrão nacional): 50 dígitos.
+ *
+ * Clínica, academia, salão e afins não emitem NFC-e — emitem NFS-e municipal,
+ * com chave de 50 dígitos e estrutura própria. O sistema recusava todas elas
+ * porque só conhecia 44; a Clínica Dermaviva foi o caso que revelou isso.
+ *
+ * Estrutura usada aqui: IBGE do município(7) + tipo de inscrição(2) +
+ * CNPJ/CPF do prestador(14) + restante. O dígito verificador segue outro
+ * algoritmo, então NÃO é conferido — a garantia de que a nota é de loja
+ * participante vem do CNPJ, que é comparado com a lista cadastrada.
+ */
+function parseChaveNFSe(chave) {
+  const ibge = chave.slice(0, 7);
+  const cnpj = chave.slice(9, 23);
+  return {
+    valida: true, chave, modelo: 'NFSE', cnpjEmitente: cnpj,
+    municipioIbge: ibge, serie: null, numero: chave.slice(23),
+    // A chave da NFS-e não carrega mês de emissão em posição fixa confiável.
+    // Por isso o período é conferido pela data informada — e, para NFS-e, o
+    // sistema passa a EXIGIR essa data.
+    anoMes: null, cUF: ibge.slice(0, 2), ufSigla: UF_POR_CODIGO[ibge.slice(0, 2)] || null,
+  };
+}
+
 function parseChaveNFe(chaveRaw) {
   const chave = String(chaveRaw || '').replace(/\D/g, '');
-  if (chave.length !== 44) return { valida: false, erro: 'Chave deve ter 44 dígitos.' };
+  if (chave.length === 50) return parseChaveNFSe(chave);
+  if (chave.length !== 44)
+    return { valida: false, erro: 'Chave deve ter 44 dígitos (NFC-e/NF-e) ou 50 (NFS-e de serviço).' };
   const dvCalc = validarDVChave(chave.slice(0, 43));
   const dvInformado = parseInt(chave[43], 10);
   if (dvCalc !== dvInformado) return { valida: false, erro: 'Dígito verificador inválido (possível erro de digitação/adulteração).' };
@@ -151,7 +178,10 @@ function parseChaveNFe(chaveRaw) {
 // Extrai a chave de 44 dígitos de dentro da URL contida no QR Code da NFC-e
 function extrairChaveDeQR(textoQR) {
   const s = String(textoQR || '');
-  // tenta parâmetros comuns (p= / chNFe=) e, por fim, qualquer sequência de 44 dígitos
+  // 50 dígitos primeiro (NFS-e), senão 44 (NFC-e/NF-e): procurar 44 antes
+  // encontraria os 44 primeiros dígitos de uma chave de 50 e truncaria.
+  const m50 = s.match(/(?:chNFSe=|p=)?(\d{50})/);
+  if (m50) return m50[1];
   const m = s.match(/(?:chNFe=|p=)?(\d{44})/);
   return m ? m[1] : null;
 }
@@ -166,5 +196,5 @@ module.exports = {
   UNIDADE, UNIDADE_CENTS, toCents, fromCents,
   cpfValido, maiorDeIdade, calcularNumeros, valorElegivelNota,
   hashNumero, cpfHash, alocarNumeros, numeroContempladoPadrao, localizarGanhador,
-  parseChaveNFe, extrairChaveDeQR, validarDVChave,
+  parseChaveNFe, parseChaveNFSe, extrairChaveDeQR, validarDVChave,
 };
