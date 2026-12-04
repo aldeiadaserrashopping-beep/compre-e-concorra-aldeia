@@ -352,7 +352,7 @@
         <div class="row">
           <div><button class="btn ghost" type="button" onclick="abrirScanner()">📷 Escanear QR da nota</button>
             <video id="qr-video" class="hidden" muted playsinline></video></div>
-          <div><label>ou cole a chave / conteúdo do QR (44 dígitos)</label>
+          <div><label>ou cole a chave / conteúdo do QR (44 dígitos, ou 50 em nota de serviço)</label>
             <input id="n-chave" placeholder="35240412345678000199650010..." oninput="lerChave()"></div>
         </div>
         <div id="n-lido" class="hidden msg ok"></div>
@@ -363,7 +363,7 @@
         </div>
         <label>Foto da nota (obrigatória)</label>
         <small class="help" style="display:block;margin:-2px 0 6px">Capriche na foto: valor, data e CPF precisam estar legíveis. Nota digital? Envie o <b>print da tela</b> (não fotografe o celular).</small>
-        <input id="n-foto" type="file" accept="image/*" onchange="previewFoto()">
+        <input id="n-foto" type="file" accept="image/*,application/pdf" onchange="previewFoto()">
         <img id="n-preview" class="hidden" style="max-width:200px;border-radius:10px;margin-top:10px;border:1px solid var(--linha)">
         <input type="hidden" id="n-qrtexto">
         <button class="btn" onclick="enviarNota()">Enviar nota</button>
