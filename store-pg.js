@@ -309,9 +309,31 @@ function mapNota(r) {
     analisadoPor: r.analisado_por, analisadoEm: r.analisado_em, criadoEm: r.criado_em,
   };
 }
+/**
+ * Nota VIVA com esta chave — isto é, em análise ou aprovada.
+ *
+ * Recusada e cancelada ficam de fora de propósito: quando o cliente erra o
+ * cadastro e a nota é recusada, ele precisa poder reenviar a MESMA nota
+ * corrigida. Antes a chave ficava presa para sempre e a pessoa travava, o que
+ * obrigou a liberar panettones na mão em 03/12.
+ *
+ * O que continua impossível é o que importa: duas notas VÁLIDAS com a mesma
+ * chave. Isso é garantido também no banco, por índice único parcial.
+ */
+const STATUS_QUE_OCUPAM_A_CHAVE = ['EM_ANALISE', 'APROVADA'];
+
 async function getNotaPorChave(cli, chave) {
-  const { rows } = await ex(cli).query('SELECT * FROM nota_fiscal WHERE chave_nfe = $1', [chave]);
+  const { rows } = await ex(cli).query(
+    `SELECT * FROM nota_fiscal WHERE chave_nfe = $1 AND status = ANY($2) LIMIT 1`,
+    [chave, STATUS_QUE_OCUPAM_A_CHAVE]);
   return mapNota(rows[0]);
+}
+
+/** Qualquer nota com a chave, inclusive recusada — para o histórico/auditoria. */
+async function getQualquerNotaPorChave(cli, chave) {
+  const { rows } = await ex(cli).query(
+    'SELECT * FROM nota_fiscal WHERE chave_nfe = $1 ORDER BY criado_em DESC', [chave]);
+  return rows.map(mapNota);
 }
 async function getNota(cli, id) {
   const { rows } = await ex(cli).query('SELECT * FROM nota_fiscal WHERE id = $1', [id]);
@@ -777,7 +799,7 @@ module.exports = {
   getCampanha,
   getParticipante, getParticipantePorCpfHash, listarParticipantes, criarParticipante,
   registrarConsentimento, atualizarTotais,
-  getNota, getNotaPorChave, listarNotas, listarCampanhas, notasDoParticipante, criarNota, atualizarStatusNota,
+  getNota, getNotaPorChave, getQualquerNotaPorChave, listarNotas, listarCampanhas, notasDoParticipante, criarNota, atualizarStatusNota,
   salvarFoto, getFoto,
   numerosDoParticipante, numerosAtivos, contarNumeros, emitirNumeros, inutilizarNumeros,
   criarSorteio, criarGanhador,
