@@ -531,6 +531,62 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      // Preenche a origem das notas que ficaram sem loja.
+      //
+      // Nota antiga cadastrada sem QR entrou sem chave e sem CNPJ: aparece no
+      // relatório como "Sem CNPJ" e não prova que a compra foi em loja
+      // participante. A foto, porém, traz a chave ou o CNPJ impresso. Aqui o
+      // leitor passa nessas fotos e grava o que achou — pela mesma porta da
+      // moderação (completarOrigem), que valida dígito verificador, unicidade
+      // da chave e lista de lojas participantes. O que não for lido com
+      // certeza fica como está e sai no relatório para olho humano.
+      //
+      // aplicar=false (padrão) só mostra o que seria gravado.
+      if (req.method === 'POST' && p === '/api/v1/admin/leitura/origem') {
+        const d = await body(req);
+        const aplicar = d.aplicar === true;
+        const ocr = require('./ocr');
+        const ia = require('./ocr-ia');
+        const alvo = (await store.listarNotas(null, CAMPANHA.id))
+          .filter(n => !n.chaveNfe && !n.cnpjEmitente
+                       && ['APROVADA', 'EM_ANALISE'].includes(n.status));
+        const saida = [];
+        for (const n of alvo) {
+          const linha = { id: n.id, status: n.status, valorCents: n.valorTotalCents };
+          const foto = await store.getFoto(n.id);
+          if (!foto) { saida.push({ ...linha, resultado: 'sem foto' }); continue; }
+          let leitura = ia.configurado() ? await ia.lerCupom(foto.bytes) : { ok: false, erro: 'IA desligada' };
+          if (!leitura.ok) leitura = await ocr.lerCupom(foto.bytes);
+          if (!leitura.ok) { saida.push({ ...linha, resultado: `leitura falhou: ${leitura.erro}` }); continue; }
+
+          const chave = (leitura.chavesLidas || [])[0] || null;
+          const cnpj = leitura.cnpj && String(leitura.cnpj).replace(/\D/g, '').length === 14
+            ? String(leitura.cnpj).replace(/\D/g, '') : null;
+          linha.leitor = leitura.via || 'tesseract';
+          linha.chaveLida = chave;
+          linha.cnpjLido = cnpj;
+          if (!chave && !cnpj) { saida.push({ ...linha, resultado: 'nada legível na foto' }); continue; }
+          if (!aplicar) { saida.push({ ...linha, resultado: 'pronta para gravar' }); continue; }
+
+          // Chave primeiro: ela prova a nota inteira e traz o CNPJ dentro.
+          // Se a chave não passar na validação, tenta o CNPJ impresso.
+          let gravou = null, erros = [];
+          for (const tentativa of [chave ? { chaveNfe: chave } : null, cnpj ? { cnpjEmitente: cnpj } : null]) {
+            if (!tentativa || gravou) continue;
+            try {
+              const nova = await svc.completarOrigem(n.id, tentativa, 'leitura-automatica', ip);
+              gravou = { chaveNfe: nova.chaveNfe, cnpjEmitente: nova.cnpjEmitente };
+            } catch (e) { erros.push(`${Object.keys(tentativa)[0]}: ${e.message}`); }
+          }
+          saida.push({ ...linha, resultado: gravou ? 'gravada' : `recusada — ${erros.join(' / ')}`, gravou });
+        }
+        return send(res, 200, {
+          aplicar, encontradas: saida.length,
+          gravadas: saida.filter(r => r.resultado === 'gravada').length,
+          resultado: saida,
+        });
+      }
+
       // Campanhas existentes, para o seletor do painel.
       if (req.method === 'GET' && p === '/api/v1/admin/campanhas') {
         return send(res, 200, { atual: CAMPANHA.id, campanhas: await store.listarCampanhas() });
