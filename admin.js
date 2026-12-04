@@ -71,10 +71,43 @@ async function dash() {
       metric('Disponíveis', d.estoque.disponiveis) +
       metric('Aguardando retirada', d.estoque.aguardando) +
       metric('Cadastros na plataforma', d.cadastrosPlataforma);
+    origemDoMovimento(d);
     return;
   }
   $('a-kpis').innerHTML = base +
     metric('Números ativos', d.numerosAtivos) + metric('Inutilizados', d.numerosInutilizados);
+  origemDoMovimento(d);
+}
+
+/**
+ * De onde vem o movimento da campanha.
+ * Valor aprovado por família (Alimentação, Varejo, Serviços e saúde) e, no
+ * detalhe, por segmento. A barra é proporcional ao percentual — mais rápida
+ * de ler que a tabela, que fica para conferência.
+ */
+function origemDoMovimento(d) {
+  const box = $('a-origem');
+  if (!box) return;
+  if (!d.porFamilia || !d.porFamilia.length) {
+    box.innerHTML = '<small class="help">Nenhuma nota aprovada ainda.</small>';
+    return;
+  }
+  const barra = (g) => `
+    <div style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:3px">
+        <b>${g.chave}</b>
+        <span>${money(g.valor)} · ${g.percentual}% · ${g.notas} nota${g.notas === 1 ? '' : 's'}</span>
+      </div>
+      <div style="height:9px;background:var(--linha);border-radius:5px;overflow:hidden">
+        <div style="height:100%;width:${g.percentual}%;background:var(--dourado)"></div>
+      </div>
+    </div>`;
+  box.innerHTML = d.porFamilia.map(barra).join('') +
+    `<details style="margin-top:12px"><summary><small class="help">Ver por segmento</small></summary>
+       <table><tr><th>Segmento</th><th>Notas</th><th>Valor</th><th>%</th></tr>` +
+    d.porSegmento.map(g => `<tr><td>${g.chave}</td><td>${g.notas}</td>
+       <td>${money(g.valor)}</td><td>${g.percentual}%</td></tr>`).join('') +
+    '</table></details>';
 }
 
 // -------- Conferência na SEFAZ --------
@@ -169,8 +202,18 @@ async function carregarCampanhas() {
 async function listarNotas() {
   const camp = ($('a-campanha') || {}).value || '';
   const status = ($('a-filtro-status') || {}).value || '';
+  const familia = ($('a-filtro-familia') || {}).value || '';
   let notas = await api('/api/v1/admin/notas' + (camp ? `?campanha=${encodeURIComponent(camp)}` : ''));
+  // Preenche o filtro com os segmentos que realmente existem nas notas desta
+  // campanha — lista fixa ficaria desatualizada a cada loja nova.
+  const sel = $('a-filtro-familia');
+  if (sel && sel.options.length <= 1) {
+    const fams = [...new Set(notas.map(n => n.familia).filter(Boolean))].sort();
+    sel.innerHTML = '<option value="">Todos os segmentos</option>' +
+      fams.map(f => `<option value="${f}">${f}</option>`).join('');
+  }
   if (status) notas = notas.filter(n => n.status === status);
+  if (familia) notas = notas.filter(n => n.familia === familia);
   const aviso = (camp && camp !== 'todas' && camp !== CAMPANHA_ATUAL)
     ? '<div class="msg err">Você está vendo uma campanha ENCERRADA. Não aprove nem rejeite notas aqui.</div>' : '';
   $('a-notas').innerHTML = aviso + tabelaNotas(notas);
@@ -235,8 +278,8 @@ function linkSefaz(n) {
 
 function tabelaNotas(notas) {
   if (!notas.length) return '<small class="help">Nenhuma nota ainda.</small>';
-  return '<table><tr><th>Participante</th><th>Origem</th><th>CNPJ</th><th>Evidência</th><th>Valor válido</th><th>Status</th><th>Ações</th></tr>' +
-    notas.map(n => `<tr><td><b>${n.participanteNome || '—'}</b><br><small class="help">${n.participanteCpf || ''}</small></td><td>${n.origem || '-'}</td><td>${n.cnpjEmitente || '-'}</td>
+  return '<table><tr><th>Participante</th><th>Loja / segmento</th><th>Origem</th><th>Evidência</th><th>Valor válido</th><th>Status</th><th>Ações</th></tr>' +
+    notas.map(n => `<tr><td><b>${n.participanteNome || '—'}</b><br><small class="help">${n.participanteCpf || ''}</small></td><td>${n.loja ? `<b>${n.loja}</b><br><small class="help">${n.segmento}</small>` : (n.cnpjEmitente || '-')}</td><td>${n.origem || '-'}</td>
       <td>${n.fotoUrl ? `<a href="${n.fotoUrl}?token=${TOKEN}" target="_blank">ver foto</a>` : '-'}${linkSefaz(n)}</td>
       <td>${money((n.valorElegivelCents || 0) / 100)}</td>
       <td><span class="chip ${n.status}">${rotuloStatus(n.status)}</span>${n.motivoRejeicao ? '<br><small class="help">' + n.motivoRejeicao + '</small>' : ''}</td>
