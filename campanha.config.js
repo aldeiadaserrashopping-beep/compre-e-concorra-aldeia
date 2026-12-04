@@ -113,6 +113,21 @@ module.exports = {
    * Chave = CNPJ só com dígitos. Onde uma empresa opera várias marcas, o nome
    * traz todas, que é como o cliente reconhece.
    */
+  // Famílias usadas nos relatórios e no filtro da moderação. O segmento fino
+  // (o texto antes do "·" em cada loja) continua existindo; isto só o agrupa
+  // para responder a pergunta da coordenação: de onde vem o movimento.
+  familiasPorSegmento: {
+    'Alimentação': 'Alimentação',
+    'Clínica médica': 'Serviços e saúde',
+    'Academia': 'Serviços e saúde',
+    'Ótica': 'Serviços e saúde',
+    'Moda feminina': 'Varejo',
+    'Moda masculina': 'Varejo',
+    'Calçados': 'Varejo',
+    'Perfumaria': 'Varejo',
+    'Brinquedos': 'Varejo',
+  },
+
   lojasNomes: {
     '47361452000324': { nome: 'AD Life', razao: 'Moda masculina · Bloco B, 1º piso' },
     '59273034000100': { nome: 'Spoleto · Koni · Asa Açaí', razao: 'Alimentação · Bloco B, 2º piso' },
