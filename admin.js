@@ -61,8 +61,12 @@ async function dash() {
   const emAnalise = (d.notasPorStatus || {}).EM_ANALISE || 0;
   // "Participantes" é quem enviou nota NESTA campanha. O número de cadastros da
   // plataforma é outro: inclui quem só participou de campanhas anteriores.
+  // A fila da conferência interna só aparece quando existe — KPI zerado
+  // permanente vira paisagem e deixa de ser lembrete.
+  const semLoja = d.aguardandoOrigem
+    ? `<div class="metric" style="border-left-color:#c0392b">Sem loja — a completar<b>${d.aguardandoOrigem}</b></div>` : '';
   const base = metric('Participantes', d.participantes) + metric('Notas', d.notas) +
-               metric('Em análise', emAnalise) + metric('Valor validado', money(d.valorValidado));
+               metric('Em análise', emAnalise) + metric('Valor validado', money(d.valorValidado)) + semLoja;
   // Compre e ganhe não tem Número da Sorte nem certificado: o que a operação
   // precisa ver é o estoque de brindes e quantos já foram entregues.
   if (d.modalidade === 'COMPRE_GANHE' && d.estoque) {
@@ -217,41 +221,56 @@ async function listarNotas() {
     sel.innerHTML = '<option value="">Todos os segmentos</option>' +
       fams.map(f => `<option value="${f}">${f}</option>`).join('');
   }
-  if (status) notas = notas.filter(n => n.status === status);
+  // "Sem loja" não é status do banco: é a fila de conferência interna —
+  // aprovadas que entraram sem QR e ainda não ganharam chave nem CNPJ.
+  if (status === 'SEM_ORIGEM') notas = notas.filter(n => n.status === 'APROVADA' && !n.chaveNfe && !n.cnpjEmitente);
+  else if (status) notas = notas.filter(n => n.status === status);
   if (familia) notas = notas.filter(n => n.familia === familia);
   const aviso = (camp && camp !== 'todas' && camp !== CAMPANHA_ATUAL)
     ? '<div class="msg err">Você está vendo uma campanha ENCERRADA. Não aprove nem rejeite notas aqui.</div>' : '';
   $('a-notas').innerHTML = aviso + tabelaNotas(notas);
 }
 /**
- * Aprovar.
+ * Aprovar — um clique, sem perguntar nada.
  *
- * Nota que entrou só com foto (sem QR) não tem chave nem CNPJ, e o servidor
- * recusa aprovar assim — é a trava que garante que a compra foi em loja
- * participante. Antes esta função mandava {} e a moderadora só via o erro,
- * sem nenhum jeito de resolver pela tela. Agora ela pergunta: a pessoa lê na
- * foto a chave de acesso ou o CNPJ da loja e digita aqui.
- *
- * 44 dígitos (ou 50, nota de serviço) = chave; 14 = CNPJ. O servidor valida de
- * novo — isto aqui é só para não mandar lixo e para dar um aviso imediato.
+ * Quem modera costuma estar no celular, onde transcrever 44 dígitos da foto é
+ * inviável e o cliente fica esperando no balcão. Então a aprovação não pede a
+ * loja: a nota é aprovada, o cliente retira, e a loja é preenchida depois pelo
+ * filtro "Sem loja — a completar", no computador. É conferência interna, não
+ * obstáculo para o cliente.
  */
 async function aprovar(id) {
-  const n = (NOTAS || []).find(x => x.id === id) || {};
-  const corpo = {};
-  if (!n.chaveNfe && !n.cnpjEmitente) {
-    const resp = prompt(
-      'Esta nota entrou sem QR, então ainda não tem loja.\n\n' +
-      'Abra a foto e digite a CHAVE DE ACESSO (44 dígitos, ou 50 em nota de\n' +
-      'serviço) ou, se o cupom não trouxer chave, o CNPJ da loja (14 dígitos):', '');
-    if (resp === null) return;
-    const d = String(resp).replace(/\D/g, '');
-    if (d.length === 44 || d.length === 50) corpo.chaveNfe = d;
-    else if (d.length === 14) corpo.cnpjEmitente = d;
-    else return alert('Precisa ter 44 ou 50 dígitos (chave) ou 14 (CNPJ). Veio ' + d.length + '.');
-  }
-  await api(`/api/v1/admin/notas/${id}/aprovar`, 'POST', corpo);
+  await api(`/api/v1/admin/notas/${id}/aprovar`, 'POST', {});
   dash(); listarNotas();
 }
+
+/**
+ * Preenche a loja de uma nota que entrou sem QR.
+ *
+ * A pessoa abre a foto na coluna Evidência, lê a chave de acesso (ou o CNPJ,
+ * quando o cupom não traz chave) e digita aqui. O servidor confere o dígito
+ * verificador, a unicidade da chave e a lista de lojas participantes — se o
+ * que foi digitado não fechar, ele recusa e diz por quê.
+ */
+async function informarLoja(id) {
+  const resp = prompt(
+    'Abra a foto e digite a CHAVE DE ACESSO (44 dígitos, ou 50 em nota de\n' +
+    'serviço). Se o cupom não trouxer chave, digite o CNPJ da loja (14 dígitos):', '');
+  if (resp === null) return;
+  const d = String(resp).replace(/\D/g, '');
+  const corpo = {};
+  if (d.length === 44 || d.length === 50) corpo.chaveNfe = d;
+  else if (d.length === 14) corpo.cnpjEmitente = d;
+  else return alert('Precisa ter 44 ou 50 dígitos (chave) ou 14 (CNPJ). Veio ' + d.length + '.');
+  try {
+    const r = await api('/api/v1/admin/leitura/origem', 'POST',
+      { aplicar: false, manual: [{ id, ...corpo }] });
+    const m = (r.manuais || [])[0] || {};
+    if (m.resultado !== 'gravada') return alert('Não foi gravada.\n\n' + (m.resultado || 'motivo desconhecido'));
+    dash(); listarNotas();
+  } catch (e) { alert(e.message); }
+}
+
 async function rejeitar(id) { const m = prompt('Motivo da rejeição:', 'Nota ilegível'); if (m === null) return; await api(`/api/v1/admin/notas/${id}/rejeitar`, 'POST', { motivo: m }); dash(); listarNotas(); }
 async function cancelar(id) { const m = prompt('Motivo do cancelamento:', 'Nota cancelada na SEFAZ'); if (m === null) return; await api(`/api/v1/admin/notas/${id}/cancelar`, 'POST', { motivo: m }); dash(); listarNotas(); }
 
@@ -316,7 +335,11 @@ function tabelaNotas(notas) {
       <td>${n.fotoUrl ? `<a href="${n.fotoUrl}?token=${TOKEN}" target="_blank">ver foto</a>` : '-'}${linkSefaz(n)}</td>
       <td>${money((n.valorElegivelCents || 0) / 100)}</td>
       <td><span class="chip ${n.status}">${rotuloStatus(n.status)}</span>${n.motivoRejeicao ? '<br><small class="help">' + n.motivoRejeicao + '</small>' : ''}</td>
-      <td>${n.status === 'EM_ANALISE' ? `<button class="btn sm" onclick="aprovar('${n.id}')">Aprovar</button> <button class="btn ghost sm" onclick="rejeitar('${n.id}')">Rejeitar</button>` : ''}${n.status === 'APROVADA' ? `<button class="btn ghost sm" onclick="cancelar('${n.id}')">Cancelar</button>` : ''}</td>
+      <td>${n.status === 'EM_ANALISE' ? `<button class="btn sm" onclick="aprovar('${n.id}')">Aprovar</button> <button class="btn ghost sm" onclick="rejeitar('${n.id}')">Rejeitar</button>` : ''}${
+        // Aprovada e ainda sem loja: é a fila da conferência interna.
+        n.status === 'APROVADA' && !n.chaveNfe && !n.cnpjEmitente
+          ? `<button class="btn sm" onclick="informarLoja('${n.id}')">Informar loja</button> ` : ''
+        }${n.status === 'APROVADA' ? `<button class="btn ghost sm" onclick="cancelar('${n.id}')">Cancelar</button>` : ''}</td>
     </tr>`).join('') + '</table>';
 }
 const metric = (t, v) => `<div class="metric">${t}<b>${v}</b></div>`;
