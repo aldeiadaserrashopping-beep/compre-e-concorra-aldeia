@@ -143,6 +143,22 @@ async function montar(store, CAMPANHA) {
   }
   L();
 
+  // Fila da conferência interna. A aprovação não exige mais a loja (a
+  // moderadora costuma estar no celular e o cliente espera no balcão), então
+  // esta lista é o que garante que o preenchimento aconteça depois. Ela
+  // precisa chegar a zero antes do fechamento da campanha: enquanto houver
+  // nota aqui, há valor aprovado sem prova de loja participante.
+  const semLoja = aprovadas.filter((n) => !n.chaveNfe && !n.cnpjEmitente);
+  if (semLoja.length) {
+    L('APROVADAS AGUARDANDO A LOJA (conferência interna)');
+    L(`  ${semLoja.length} nota(s) · ${brl(semLoja.reduce((t, n) => t + (n.valorElegivelCents || 0), 0))}`);
+    L('  No painel: filtro Situação = "Sem loja — a completar".');
+    semLoja.slice(0, 20).forEach((n) =>
+      L(`    ${dia(n.criadoEm)} — ${brl(n.valorTotalCents)}`));
+    if (semLoja.length > 20) L(`    … e mais ${semLoja.length - 20}.`);
+    L();
+  }
+
   if (atrasadas.length) {
     L('NOTAS PARADAS ALÉM DO PRAZO');
     atrasadas.slice(0, 20).forEach((n) =>
