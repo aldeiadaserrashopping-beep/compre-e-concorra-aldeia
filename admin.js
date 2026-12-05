@@ -189,6 +189,8 @@ async function darBaixa() {
 // A moderação abre sempre na campanha ATIVA. As anteriores continuam
 // acessíveis para consulta, mas não se misturam na fila do dia a dia.
 let CAMPANHA_ATUAL = null;
+// Última lista de notas carregada na moderação (usada por aprovar()).
+let NOTAS = [];
 async function carregarCampanhas() {
   try {
     const r = await api('/api/v1/admin/campanhas');
@@ -204,6 +206,9 @@ async function listarNotas() {
   const status = ($('a-filtro-status') || {}).value || '';
   const familia = ($('a-filtro-familia') || {}).value || '';
   let notas = await api('/api/v1/admin/notas' + (camp ? `?campanha=${encodeURIComponent(camp)}` : ''));
+  // Guarda a lista: aprovar() precisa saber se a nota tem origem antes de
+  // chamar a API, para pedir a chave/CNPJ em vez de tomar erro.
+  NOTAS = notas;
   // Preenche o filtro com os segmentos que realmente existem nas notas desta
   // campanha — lista fixa ficaria desatualizada a cada loja nova.
   const sel = $('a-filtro-familia');
@@ -218,7 +223,35 @@ async function listarNotas() {
     ? '<div class="msg err">Você está vendo uma campanha ENCERRADA. Não aprove nem rejeite notas aqui.</div>' : '';
   $('a-notas').innerHTML = aviso + tabelaNotas(notas);
 }
-async function aprovar(id) { await api(`/api/v1/admin/notas/${id}/aprovar`, 'POST', {}); dash(); listarNotas(); }
+/**
+ * Aprovar.
+ *
+ * Nota que entrou só com foto (sem QR) não tem chave nem CNPJ, e o servidor
+ * recusa aprovar assim — é a trava que garante que a compra foi em loja
+ * participante. Antes esta função mandava {} e a moderadora só via o erro,
+ * sem nenhum jeito de resolver pela tela. Agora ela pergunta: a pessoa lê na
+ * foto a chave de acesso ou o CNPJ da loja e digita aqui.
+ *
+ * 44 dígitos (ou 50, nota de serviço) = chave; 14 = CNPJ. O servidor valida de
+ * novo — isto aqui é só para não mandar lixo e para dar um aviso imediato.
+ */
+async function aprovar(id) {
+  const n = (NOTAS || []).find(x => x.id === id) || {};
+  const corpo = {};
+  if (!n.chaveNfe && !n.cnpjEmitente) {
+    const resp = prompt(
+      'Esta nota entrou sem QR, então ainda não tem loja.\n\n' +
+      'Abra a foto e digite a CHAVE DE ACESSO (44 dígitos, ou 50 em nota de\n' +
+      'serviço) ou, se o cupom não trouxer chave, o CNPJ da loja (14 dígitos):', '');
+    if (resp === null) return;
+    const d = String(resp).replace(/\D/g, '');
+    if (d.length === 44 || d.length === 50) corpo.chaveNfe = d;
+    else if (d.length === 14) corpo.cnpjEmitente = d;
+    else return alert('Precisa ter 44 ou 50 dígitos (chave) ou 14 (CNPJ). Veio ' + d.length + '.');
+  }
+  await api(`/api/v1/admin/notas/${id}/aprovar`, 'POST', corpo);
+  dash(); listarNotas();
+}
 async function rejeitar(id) { const m = prompt('Motivo da rejeição:', 'Nota ilegível'); if (m === null) return; await api(`/api/v1/admin/notas/${id}/rejeitar`, 'POST', { motivo: m }); dash(); listarNotas(); }
 async function cancelar(id) { const m = prompt('Motivo do cancelamento:', 'Nota cancelada na SEFAZ'); if (m === null) return; await api(`/api/v1/admin/notas/${id}/cancelar`, 'POST', { motivo: m }); dash(); listarNotas(); }
 
