@@ -415,6 +415,11 @@ const server = http.createServer(async (req, res) => {
           // com o percentual sobre o total — é a pergunta que a coordenação faz.
           porFamilia: agrupar(notas, 'familia'),
           porSegmento: agrupar(notas, 'segmento'),
+          // Notas já aprovadas que ainda não têm loja. Como a aprovação não
+          // exige mais a origem, este número é a fila de conferência interna —
+          // precisa chegar a zero antes do fechamento da campanha.
+          aguardandoOrigem: notas.filter(
+            n => n.status === 'APROVADA' && !n.chaveNfe && !n.cnpjEmitente).length,
         };
         if (campanha.modalidade === 'COMPRE_GANHE') {
           const e = await store.contarBrindes(campanha.id);
@@ -660,9 +665,21 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p.match(/^\/api\/v1\/admin\/notas\/[^/]+\/aprovar$/)) {
         const notaId = p.split('/')[5];
         const d = await body(req);
-        // Nota que entrou só com foto precisa ganhar origem antes de ser
-        // aprovada: sem CNPJ, a trava de loja participante não roda.
-        await svc.completarOrigem(notaId, d, usuario, ip);
+        // A origem é OPCIONAL aqui, de propósito.
+        //
+        // Por um dia ela foi obrigatória, e o efeito prático foi ruim: quem
+        // modera costuma estar no celular, onde abrir a foto e transcrever 44
+        // dígitos é inviável — e a nota ficava parada, com o cliente esperando
+        // no balcão. Decisão da coordenação (05/12): aprova primeiro, o cliente
+        // retira, e a loja é preenchida depois pela moderação no computador,
+        // pelo filtro "Sem loja" do painel.
+        //
+        // O que se perde: entre a aprovação e o preenchimento, a nota conta sem
+        // prova de que a compra foi em loja participante. O que segura isso é a
+        // conferência posterior — por isso o painel e o fechamento diário
+        // mostram quantas estão nesse estado, para a fila não virar esquecimento.
+        if (d && (d.chaveNfe || d.cnpjEmitente))
+          await svc.completarOrigem(notaId, d, usuario, ip);
         return send(res, 200, await svc.aprovarNota(notaId, usuario, ip));
       }
       if (req.method === 'POST' && p.match(/^\/api\/v1\/admin\/notas\/[^/]+\/rejeitar$/)) {
