@@ -202,6 +202,9 @@
           <select id="a-filtro-status" onchange="listarNotas()">
             <option value="EM_ANALISE">Em análise</option>
             <option value="">Todas</option>
+            <!-- Fila da conferência interna: aprovadas que ainda não têm loja.
+                 Não é um status do banco, é um recorte da moderação. -->
+            <option value="SEM_ORIGEM">Sem loja — a completar</option>
             <option value="APROVADA">Aprovadas</option>
             <option value="REJEITADA">Rejeitadas</option>
             <option value="CANCELADA">Canceladas</option>
