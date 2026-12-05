@@ -215,9 +215,20 @@ async function conferirFoto(notaId) {
   if (!leituraLigada()) return { pulou: 'desligada' };
   const nota = await store.getNota(null, notaId);
   if (!nota || nota.status !== 'EM_ANALISE') return { pulou: 'nota não está em análise' };
+  // Nota sem chave (cadastrada só com foto, sem ler o QR).
+  //
+  // Durante dias isto saía daqui sem nem abrir a imagem: "não tem chave, não
+  // há o que conferir". Era desperdício — a chave e o CNPJ estão IMPRESSOS na
+  // foto, e o leitor consegue tirá-los de lá (em 04/12, de 15 fotos antigas,
+  // leu 14). O que ele não pode fazer é aprovar: a chave viria da própria foto,
+  // então não haveria duas fontes independentes conferindo uma à outra.
+  //
+  // Então aqui ele faz só a metade que é honesta: descobre DE QUE LOJA é a
+  // nota e grava, para ela não nascer "sem loja". A aprovação continua humana.
   if (!nota.chaveNfe) {
-    console.log('LEITURA AUTOMATICA', notaId, '-> fila humana: nota sem chave');
-    return { aprovou: false, motivo: 'nota sem chave' };
+    const r = await descobrirOrigemPelaFoto(notaId);
+    console.log('LEITURA AUTOMATICA', notaId, '-> fila humana: nota sem chave |', r.resultado);
+    return { aprovou: false, motivo: 'nota sem chave', origem: r };
   }
 
   const foto = await store.getFoto(notaId);
@@ -293,6 +304,61 @@ async function conferirFoto(notaId) {
   // cancelar depois, e a prestação de contas sabe o que foi humano e o que não.
   await aprovarNota(notaId, 'leitura-automatica', null);
   return { aprovou: true };
+}
+
+/**
+ * Lê a foto de uma nota sem chave só para descobrir a loja, e grava.
+ *
+ * Duas leituras têm de coincidir. Em 04/12 a mesma foto, lida duas vezes,
+ * devolveu uma vez o número do cartão como se fosse a chave e, noutra nota,
+ * trocou um dígito do CNPJ. Uma leitura só não é prova; duas leituras que
+ * erram igual são raras. O que divergir fica em branco e cai para o olho
+ * humano, pelo filtro "Sem loja — a completar" do painel.
+ *
+ * Nunca recusa nota, nunca aprova nota, nunca altera valor: só preenche a
+ * loja, ou não preenche. Se a loja lida não participa da campanha,
+ * completarOrigem recusa — e aí é caso para a moderação olhar, não para o
+ * sistema decidir sozinho.
+ */
+async function descobrirOrigemPelaFoto(notaId) {
+  try {
+    const foto = await store.getFoto(notaId);
+    if (!foto) return { resultado: 'sem foto' };
+
+    const ocr = require('./ocr');
+    const ia = require('./ocr-ia');
+    const ler = async () => {
+      let l = ia.configurado() ? await ia.lerCupom(foto.bytes) : { ok: false, erro: 'IA desligada' };
+      if (!l.ok) l = await ocr.lerCupom(foto.bytes);
+      return l;
+    };
+    const l1 = await ler();
+    if (!l1.ok) return { resultado: `leitura falhou: ${l1.erro}` };
+    const l2 = await ler();
+    if (!l2.ok) return { resultado: `2ª leitura falhou: ${l2.erro}` };
+
+    const ch = (l) => (l.chavesLidas || [])[0] || null;
+    const cn = (l) => { const s = String(l.cnpj || '').replace(/\D/g, ''); return s.length === 14 ? s : null; };
+    const chave = ch(l1) && ch(l1) === ch(l2) ? ch(l1) : null;
+    const cnpj = cn(l1) && cn(l1) === cn(l2) ? cn(l1) : null;
+    if (!chave && !cnpj)
+      return { resultado: (ch(l1) || ch(l2) || cn(l1) || cn(l2))
+        ? 'as duas leituras não bateram — fica para conferência' : 'nada legível na foto' };
+
+    // Chave primeiro: ela identifica a nota inteira e traz o CNPJ dentro.
+    const erros = [];
+    for (const tentativa of [chave ? { chaveNfe: chave } : null, cnpj ? { cnpjEmitente: cnpj } : null]) {
+      if (!tentativa) continue;
+      try {
+        const nova = await completarOrigem(notaId, tentativa, 'leitura-automatica', null);
+        return { resultado: 'loja preenchida pela foto', cnpjEmitente: nova.cnpjEmitente };
+      } catch (e) { erros.push(`${Object.keys(tentativa)[0]}: ${e.message}`); }
+    }
+    return { resultado: `não gravou — ${erros.join(' / ')}` };
+  } catch (e) {
+    // Descobrir a loja é um extra: se quebrar, a nota segue o caminho normal.
+    return { resultado: `erro ao descobrir a loja: ${e.message}` };
+  }
 }
 
 /**
