@@ -116,6 +116,44 @@ const destinatariosRelatorio = () => String(process.env.RELATORIO_EMAIL
 let ultimoRelatorio = { dia: null, tentativas: 0 };
 const MAX_TENTATIVAS = 3;
 
+/**
+ * Varredura diária das notas sem loja, meia hora antes do fechamento.
+ *
+ * Roda ANTES do relatório de propósito: o que o leitor conseguir preencher
+ * sozinho já não aparece na lista de pendências do e-mail. O que sobrar é o
+ * que realmente precisa de olho humano.
+ *
+ * O horário sai de HORA_RELATORIO menos 30 minutos, então mudar a hora do
+ * fechamento leva a varredura junto, sem outra variável para esquecer.
+ */
+const HORA_VARREDURA = (() => {
+  const [h, m] = String(HORA_RELATORIO).split(':').map(Number);
+  const t = h * 60 + m - 30;
+  const hh = Math.floor(((t % 1440) + 1440) % 1440 / 60), mm = ((t % 60) + 60) % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+})();
+let ultimaVarredura = null;
+
+function agendarVarreduraOrigem() {
+  setInterval(async () => {
+    const agora = new Date().toLocaleTimeString('pt-BR',
+      { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+    const hoje = relatorio.hojeSP();
+    if (agora < HORA_VARREDURA || ultimaVarredura === hoje) return;
+    ultimaVarredura = hoje;   // marca antes de rodar: falha não vira repetição
+    try {
+      const r = await svc.varrerOrigemPendente();
+      if (r.encontradas)
+        console.log(`VARREDURA DE ORIGEM: ${r.preenchidas}/${r.encontradas} nota(s) ganharam loja`);
+      for (const x of r.resultado)
+        if (!x.cnpjEmitente) console.log('  sem loja ainda:', x.id, '—', x.resultado);
+    } catch (e) {
+      // Nunca derruba o processo: é uma faxina, não o caminho da nota.
+      console.error('VARREDURA DE ORIGEM falhou:', e.message);
+    }
+  }, 60000);
+}
+
 function agendarRelatorio() {
   setInterval(async () => {
     const agora = new Date().toLocaleTimeString('pt-BR',
@@ -849,6 +887,7 @@ async function subir() {
   // Correções pontuais (idempotentes). Nunca derrubam o boot.
   try { await require('./migracoes')(store); }
   catch (e) { console.error('Migração pontual falhou (sistema sobe mesmo assim):', e.message); }
+  agendarVarreduraOrigem();
   agendarRelatorio();
   server.listen(PORT, '0.0.0.0', () => {
     console.log('\n  ╔══════════════════════════════════════════════════════╗');
