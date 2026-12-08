@@ -106,12 +106,28 @@ function origemDoMovimento(d) {
         <div style="height:100%;width:${g.percentual}%;background:var(--dourado)"></div>
       </div>
     </div>`;
+  // Terceiro nível: dentro de cada segmento, as operações daquele segmento.
+  // Agrupado aqui, no cliente, a partir do porLoja que já vem com o segmento —
+  // evita uma terceira varredura das notas no servidor.
+  const lojasDe = (seg) => (d.porLoja || []).filter(l => l.segmento === seg);
+  const linhaSegmento = (g) => {
+    const lojas = lojasDe(g.chave);
+    const cabecalho = `<b>${g.chave}</b> · ${g.notas} nota${g.notas === 1 ? '' : 's'} ·
+      ${money(g.valor)} · ${g.percentual}%`;
+    // Segmento com uma operação só não ganha seta: abrir para ver a mesma
+    // linha repetida não ajuda ninguém.
+    if (lojas.length <= 1) return `<div style="padding:5px 0">${cabecalho}</div>`;
+    return `<details style="padding:5px 0"><summary>${cabecalho}</summary>
+      <table style="margin:6px 0 2px 14px">
+        <tr><th>Operação</th><th>Notas</th><th>Valor</th><th>%</th></tr>` +
+      lojas.map(l => `<tr><td>${l.chave}</td><td>${l.notas}</td>
+        <td>${money(l.valor)}</td><td>${l.percentual}%</td></tr>`).join('') +
+      '</table></details>';
+  };
   box.innerHTML = d.porFamilia.map(barra).join('') +
-    `<details style="margin-top:12px"><summary><small class="help">Ver por segmento</small></summary>
-       <table><tr><th>Segmento</th><th>Notas</th><th>Valor</th><th>%</th></tr>` +
-    d.porSegmento.map(g => `<tr><td>${g.chave}</td><td>${g.notas}</td>
-       <td>${money(g.valor)}</td><td>${g.percentual}%</td></tr>`).join('') +
-    '</table></details>';
+    `<details style="margin-top:12px"><summary><small class="help">Ver por segmento e operação</small></summary>
+       <div style="margin-top:8px">` +
+    d.porSegmento.map(linhaSegmento).join('') + '</div></details>';
 }
 
 // -------- Conferência na SEFAZ --------
