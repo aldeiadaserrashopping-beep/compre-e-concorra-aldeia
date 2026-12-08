@@ -854,6 +854,20 @@ function agrupar(notas, campo) {
     mapa.set(k, atual);
   }
 
+  // Por operação, as participantes SEM nota também entram, zeradas. "Quem não
+  // vendeu nada na campanha" é informação de coordenação tão útil quanto o
+  // ranking — e sem isto a loja simplesmente sumia do painel, o que parecia
+  // erro (foi o caso de Óticas Maya, que existe e estava invisível).
+  // Vale para segmento pelo mesmo motivo: se o único segmento de uma família
+  // ficou sem nota, ele sumia e levava junto as lojas dele.
+  if (campo === 'loja' || campo === 'segmento') {
+    for (const l of Object.values(CAMPANHA.lojasNomes || {})) {
+      const segmento = String(l.razao || '').split('·')[0].trim() || 'Outros';
+      const k = campo === 'loja' ? l.nome : segmento;
+      if (mapa.has(k)) continue;
+      mapa.set(k, { chave: k, notas: 0, valorCents: 0, segmento });
+    }
+  }
   return [...mapa.values()]
     .map(x => ({ ...x, valor: core.fromCents(x.valorCents),
                  percentual: total ? Math.round((x.valorCents / total) * 1000) / 10 : 0 }))
