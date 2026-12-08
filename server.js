@@ -415,6 +415,9 @@ const server = http.createServer(async (req, res) => {
           // com o percentual sobre o total — é a pergunta que a coordenação faz.
           porFamilia: agrupar(notas, 'familia'),
           porSegmento: agrupar(notas, 'segmento'),
+          // Terceiro nível: operação por operação, com o segmento junto para o
+          // painel aninhar cada loja dentro do seu segmento.
+          porLoja: agrupar(notas, 'loja'),
           // Notas já aprovadas que ainda não têm loja. Como a aprovação não
           // exige mais a origem, este número é a fila de conferência interna —
           // precisa chegar a zero antes do fechamento da campanha.
@@ -782,25 +785,37 @@ function pub(c, m) { const e = new Error(m); e.publico = true; e.codigo = c; ret
  * saúde — que é como a coordenação pergunta de onde vem o movimento.
  */
 function segmentoDaNota(cnpj) {
-  if (!cnpj) return { segmento: 'Sem CNPJ', familia: 'Sem CNPJ' };
+  // 'loja' vem preenchida nos três casos: agrupar por operação precisa de uma
+  // chave sempre, senão as notas sem loja somem do detalhamento em vez de
+  // aparecerem como o que são.
+  if (!cnpj) return { segmento: 'Sem CNPJ', familia: 'Sem CNPJ', loja: 'Sem CNPJ' };
   const l = (CAMPANHA.lojasNomes || {})[cnpj];
-  if (!l) return { segmento: 'Não cadastrada', familia: 'Não cadastrada' };
+  if (!l) return { segmento: 'Não cadastrada', familia: 'Não cadastrada', loja: `CNPJ ${cnpj}` };
+
   const segmento = String(l.razao || '').split('·')[0].trim() || 'Outros';
   const familia = (CAMPANHA.familiasPorSegmento || {})[segmento] || 'Outros';
   return { segmento, familia, loja: l.nome };
 }
 
-/** Agrupa notas aprovadas por chave (segmento ou família), com valor e %. */
+/**
+ * Agrupa notas aprovadas por chave (família, segmento ou loja), com valor e %.
+ *
+ * Ao agrupar por loja, cada linha carrega também o segmento a que ela pertence
+ * — é o que permite o painel abrir o detalhe operação por operação dentro do
+ * segmento, em vez de mostrar uma lista solta de lojas.
+ */
 function agrupar(notas, campo) {
   const aprovadas = notas.filter(n => n.status === 'APROVADA');
   const total = aprovadas.reduce((t, n) => t + n.valorElegivelCents, 0);
   const mapa = new Map();
   for (const n of aprovadas) {
-    const k = segmentoDaNota(n.cnpjEmitente)[campo];
-    const atual = mapa.get(k) || { chave: k, notas: 0, valorCents: 0 };
+    const s = segmentoDaNota(n.cnpjEmitente);
+    const k = s[campo];
+    const atual = mapa.get(k) || { chave: k, notas: 0, valorCents: 0, segmento: s.segmento };
     atual.notas += 1; atual.valorCents += n.valorElegivelCents;
     mapa.set(k, atual);
   }
+
   return [...mapa.values()]
     .map(x => ({ ...x, valor: core.fromCents(x.valorCents),
                  percentual: total ? Math.round((x.valorCents / total) * 1000) / 10 : 0 }))
