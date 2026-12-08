@@ -362,6 +362,30 @@ async function descobrirOrigemPelaFoto(notaId) {
 }
 
 /**
+ * Passa o leitor em TODAS as notas que ficaram sem loja e preenche o que der.
+ *
+ * Existe porque descobrirOrigemPelaFoto só roda no momento do cadastro: nota
+ * que entrou antes dessa regra, ou cuja leitura falhou naquele instante (rede,
+ * limite da API), ficaria parada para sempre. Esta varredura é a rede de
+ * segurança — roda sozinha uma vez por dia, antes do fechamento, e também sob
+ * demanda pelo painel.
+ *
+ * Idempotente: nota que já ganhou loja sai do filtro e não é lida de novo.
+ */
+async function varrerOrigemPendente() {
+  const notas = (await store.listarNotas(null, CAMPANHA.id))
+    .filter(n => !n.chaveNfe && !n.cnpjEmitente
+                 && ['APROVADA', 'EM_ANALISE'].includes(n.status));
+  const saida = [];
+  for (const n of notas) {
+    const r = await descobrirOrigemPelaFoto(n.id);
+    saida.push({ id: n.id, status: n.status, valorCents: n.valorTotalCents, ...r });
+  }
+  return { encontradas: saida.length,
+           preenchidas: saida.filter(r => r.cnpjEmitente).length, resultado: saida };
+}
+
+/**
  * Completa a origem de uma nota que entrou só com foto.
  *
  * Por que existe: quando a nota vem sem chave E sem CNPJ, a verificação de
@@ -747,6 +771,7 @@ function err(codigo, mensagem) { const e = new Error(mensagem); e.codigo = codig
 module.exports = {
   cadastrarParticipante, enviarNota, aprovarNota, rejeitarNota, cancelarNota,
   conferirFoto, processarFila, leituraLigada, completarOrigem,
+  descobrirOrigemPelaFoto, varrerOrigemPendente,
   recalcular, recalcularNumeros, recalcularBrinde,
   entregarBrinde, consultarCpf, publicoDireito,
   apurar, publicoParticipante, mascararCpf, CAMPANHA,
