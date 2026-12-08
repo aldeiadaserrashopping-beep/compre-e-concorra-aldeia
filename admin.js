@@ -117,12 +117,17 @@ function origemDoMovimento(d) {
     // Segmento com uma operação só não ganha seta: abrir para ver a mesma
     // linha repetida não ajuda ninguém.
     if (lojas.length <= 1) return `<div style="padding:5px 0">${cabecalho}</div>`;
+    // Operação sem nota aparece em cinza: a ausência é informação, mas não
+    // disputa atenção com quem vendeu.
+    const linhaLoja = (l) => l.notas
+      ? `<tr><td>${l.chave}</td><td>${l.notas}</td>
+         <td>${money(l.valor)}</td><td>${l.percentual}%</td></tr>`
+      : `<tr style="color:var(--suave)"><td>${l.chave}</td><td>0</td>
+         <td colspan="2">sem nota na campanha</td></tr>`;
     return `<details style="padding:5px 0"><summary>${cabecalho}</summary>
       <table style="margin:6px 0 2px 14px">
         <tr><th>Operação</th><th>Notas</th><th>Valor</th><th>%</th></tr>` +
-      lojas.map(l => `<tr><td>${l.chave}</td><td>${l.notas}</td>
-        <td>${money(l.valor)}</td><td>${l.percentual}%</td></tr>`).join('') +
-      '</table></details>';
+      lojas.map(linhaLoja).join('') + '</table></details>';
   };
   box.innerHTML = d.porFamilia.map(barra).join('') +
     `<details style="margin-top:12px"><summary><small class="help">Ver por segmento e operação</small></summary>
