@@ -68,7 +68,9 @@ async function enviarNota(participanteId, nota, ip, userAgent) {
     const campanha = await store.getCampanha(cli, CAMPANHA.id);
 
     // 1) Método principal: chave/QR da NFC-e (estruturado) ---------------------
-    let chave = (nota.chaveNfe || '').replace(/\D/g, '');
+    // Preserva letras: a chave da NFS-e nacional é alfanumérica. Quem decide
+    // o que é válido é core.parseChaveNFe, logo abaixo.
+    let chave = (nota.chaveNfe || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
     if (nota.qrTexto && !chave) {
       const extraida = core.extrairChaveDeQR(nota.qrTexto);
       if (extraida) chave = extraida;
@@ -404,7 +406,7 @@ async function completarOrigem(notaId, dados, usuario, ip) {
     if (nota.chaveNfe || nota.cnpjEmitente) return nota;   // já tem origem
 
     const campanha = await store.getCampanha(cli, CAMPANHA.id);
-    let chave = String(dados.chaveNfe || '').replace(/\D/g, '');
+    let chave = String(dados.chaveNfe || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
     let cnpj = String(dados.cnpjEmitente || '').replace(/\D/g, '');
 
     if (chave) {
