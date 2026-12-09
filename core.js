@@ -155,10 +155,21 @@ function parseChaveNFSe(chave) {
 }
 
 function parseChaveNFe(chaveRaw) {
-  const chave = String(chaveRaw || '').replace(/\D/g, '');
-  if (chave.length === 50) return parseChaveNFSe(chave);
+  // A chave da NFS-e nacional é ALFANUMÉRICA: termina em caracteres de
+  // verificação que podem ser letras (…462612700004T5E0). Jogar fora tudo que
+  // não é dígito, como se fazia aqui, encurtava a chave para 48 e o extrator
+  // passava a enxergar os 44 primeiros como se fossem uma NFC-e — resultado:
+  // "dígito verificador inválido" numa nota perfeitamente válida. Foi o que
+  // barrou a cliente da Dermaviva em 09/12.
+  //
+  // Então: limpa só separadores, preserva letras, e decide pelo tamanho.
+  const limpa = String(chaveRaw || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (limpa.length === 50) return parseChaveNFSe(limpa);
+  // NF-e/NFC-e é numérica de verdade; letra aqui é erro de leitura.
+  const chave = limpa.replace(/\D/g, '');
   if (chave.length !== 44)
-    return { valida: false, erro: 'Chave deve ter 44 dígitos (NFC-e/NF-e) ou 50 (NFS-e de serviço).' };
+    return { valida: false, erro: 'Chave deve ter 44 dígitos (NFC-e/NF-e) ou 50 caracteres (NFS-e de serviço).' };
+
   const dvCalc = validarDVChave(chave.slice(0, 43));
   const dvInformado = parseInt(chave[43], 10);
   if (dvCalc !== dvInformado) return { valida: false, erro: 'Dígito verificador inválido (possível erro de digitação/adulteração).' };
@@ -178,10 +189,14 @@ function parseChaveNFe(chaveRaw) {
 // Extrai a chave de 44 dígitos de dentro da URL contida no QR Code da NFC-e
 function extrairChaveDeQR(textoQR) {
   const s = String(textoQR || '');
-  // 50 dígitos primeiro (NFS-e), senão 44 (NFC-e/NF-e): procurar 44 antes
-  // encontraria os 44 primeiros dígitos de uma chave de 50 e truncaria.
-  const m50 = s.match(/(?:chNFSe=|p=)?(\d{50})/);
-  if (m50) return m50[1];
+  // 50 primeiro (NFS-e), senão 44 (NFC-e/NF-e): procurar 44 antes encontraria
+  // os 44 primeiros caracteres de uma chave de 50 e truncaria.
+  //
+  // A de 50 aceita LETRAS — a chave da NFS-e nacional termina em caracteres de
+  // verificação alfanuméricos. Exigir só dígitos deixava essas notas de fora.
+  // Começa por dígito porque o IBGE do município abre a chave.
+  const m50 = s.match(/(?:chNFSe=|p=)?(\d[0-9A-Za-z]{49})(?![0-9A-Za-z])/);
+  if (m50) return m50[1].toUpperCase();
   const m = s.match(/(?:chNFe=|p=)?(\d{44})/);
   return m ? m[1] : null;
 }
