@@ -189,7 +189,7 @@ async function enviarNota() {
   try {
     if (!FOTO_B64) { msg('n-msg', 'Anexe a foto da nota (obrigatória).', false); return; }
     const d = {
-      participanteId: PID, chaveNfe: $('n-chave').value.replace(/\D/g, ''), qrTexto: $('n-qrtexto').value || null,
+      participanteId: PID, chaveNfe: $('n-chave').value.replace(/[^0-9A-Za-z]/g, '').toUpperCase(), qrTexto: $('n-qrtexto').value || null,
       cnpjEmitente: $('n-cnpj').value, valorTotal: parseFloat($('n-valor').value || '0'),
       dataCompra: $('n-data').value || null, fotoBase64: FOTO_B64,
     };
@@ -202,12 +202,17 @@ async function enviarNota() {
 }
 
 const UF = {'11':'RO','12':'AC','13':'AM','14':'RR','15':'PA','16':'AP','17':'TO','21':'MA','22':'PI','23':'CE','24':'RN','25':'PB','26':'PE','27':'AL','28':'SE','29':'BA','31':'MG','32':'ES','33':'RJ','35':'SP','41':'PR','42':'SC','43':'RS','50':'MS','51':'MT','52':'GO','53':'DF'};
-// 50 dígitos (NFS-e de serviço) antes de 44: procurar 44 primeiro truncaria
-// uma chave de 50 nos seus 44 dígitos iniciais.
+// 50 caracteres (NFS-e de serviço) antes de 44: procurar 44 primeiro truncaria
+// uma chave de 50 nos seus 44 caracteres iniciais.
+//
+// A de 50 aceita LETRAS: a chave da NFS-e nacional termina em caracteres de
+// verificação alfanuméricos (…462612700004T5E0). Enquanto aqui só se procurava
+// dígitos, a nota da clínica era recortada em 44 e recusada como se tivesse
+// erro de digitação.
 const extrairChave = (t) => {
   const s = String(t);
-  const m50 = s.match(/(\d{50})/);
-  if (m50) return m50[1];
+  const m50 = s.match(/(\d[0-9A-Za-z]{49})(?![0-9A-Za-z])/);
+  if (m50) return m50[1].toUpperCase();
   const m = s.match(/(\d{44})/);
   return m ? m[1] : null;
 };
