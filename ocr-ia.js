@@ -57,7 +57,9 @@ const INSTRUCAO = [
   ' "variosCupons":true se a imagem tiver MAIS DE UM cupom/nota, senão false}',
   'Regras:',
   '- A chave de acesso tem 44 dígitos em cupom de loja (NFC-e) e nota de produto',
-  '  (NF-e), e 50 dígitos em nota de serviço (NFS-e de clínica, academia, salão).',
+  '  (NF-e), e 50 caracteres em nota de serviço (NFS-e de clínica, academia,',
+  '  salão). A de 50 pode terminar em LETRAS (ex.: ...4626127000 04T5E0):',
+  '  copie as letras também, não descarte.',
   '- Em cupom ela aparece depois de "Consulte pela chave de acesso", em grupos de',
   '  4 dígitos; em DANFE aparece embaixo do código de barras, em letra miúda.',
   '  Junte todos os grupos e devolva só os dígitos, sem espaços.',
@@ -164,7 +166,9 @@ async function lerCupom(buffer) {
     const total = paraCentavos(j.valorTotal);
     const referencia = aPagar !== null ? aPagar : total;
 
-    const chave = String(j.chave || '').replace(/\D/g, '');
+    // Letras preservadas: chave de NFS-e nacional termina em caracteres
+    // alfanuméricos de verificação.
+    const chave = String(j.chave || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
     const uso = resposta.usage || {};
 
     return {
