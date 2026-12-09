@@ -190,7 +190,7 @@ function conferir(leitura, nota) {
                  valorLidoCents: leitura.ok ? leitura.totalRotuladoCents : null };
   if (!leitura.ok) return { ...base, motivo: `leitura falhou: ${leitura.erro}` };
 
-  const chave = String(nota.chaveNfe || '').replace(/\D/g, '');
+  const chave = String(nota.chaveNfe || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
   base.chaveConfere = !!chave && leitura.chavesLidas.includes(chave);
   base.valorConfere = leitura.totalRotuladoCents === nota.valorTotalCents;
 
