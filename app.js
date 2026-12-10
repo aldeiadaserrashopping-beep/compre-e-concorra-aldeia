@@ -130,8 +130,10 @@ async function carregarCampanha() {
         ${c.dataFimRetirada && hoje <= c.dataFimRetirada
           ? `A retirada segue até <b>${dataBrCurta(c.dataFimRetirada)}</b>.` : 'A campanha está encerrada.'}</div>`;
     } else if (c.estoque && c.estoque.disponiveis === 0) {
-      box.innerHTML = `<div class="faixa alerta">As <b>${c.estoque.total}</b> unidades já foram retiradas.
-        A campanha está encerrada por esgotamento de estoque.</div>`;
+      box.innerHTML = `<div class="faixa alerta"><b>Campanha encerrada.</b> As <b>${c.estoque.total}</b> unidades
+        do Natal Luz — Compre e Ganhe se esgotaram. Você ainda pode se cadastrar na plataforma
+        Aldeia Premia para participar das próximas campanhas.</div>`;
+      encerrarPorEstoque();
     } else if (c.estoque && c.estoque.disponiveis <= 30) {
       box.innerHTML = `<div class="faixa alerta">Restam apenas <b>${c.estoque.disponiveis}</b> unidades.
         A compra não garante reserva do brinde.</div>`;
@@ -140,6 +142,19 @@ async function carregarCampanha() {
         <b>${dataBrCurta(c.dataFim)}</b>, enquanto durarem as ${c.estoque ? c.estoque.total : 300} unidades.</div>`;
     }
   } catch { /* a faixa é informativa: falhar nela não pode impedir o cadastro */ }
+}
+
+// Estoque zerado: o cadastro segue aberto (é da plataforma Aldeia Premia, não
+// da campanha), mas o envio de notas sai de cena e o texto do cadastro avisa.
+function encerrarPorEstoque() {
+  const cardNota = $('n-foto') && $('n-foto').closest('.card');
+  if (cardNota) cardNota.innerHTML = `<h2>Campanha encerrada</h2>
+    <p class="hint">As unidades do Natal Luz — Compre e Ganhe se esgotaram e não estamos mais
+    recebendo notas. Seu cadastro continua ativo na plataforma Aldeia Premia: avisaremos
+    sobre as próximas campanhas.</p>`;
+  const hint = document.querySelector('#card-cadastro .hint');
+  if (hint) hint.innerHTML = `A campanha Natal Luz está encerrada por esgotamento de estoque.
+    O cadastro é na plataforma <b>Aldeia Premia</b> e vale para as próximas campanhas.`;
 }
 
 // -------- Lojas participantes (Cláusula 5) --------

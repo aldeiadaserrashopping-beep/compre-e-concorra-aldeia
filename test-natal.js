@@ -207,16 +207,28 @@ teste('Entrega exige registro do documento conferido', async () => {
 });
 
 teste('Estoque esgotado impede a entrega seguinte', async () => {
-  // Reduz o estoque ao que já foi entregue: o próximo tem de ser recusado.
+  // O cliente se qualifica com estoque; depois o estoque zera antes da retirada.
+  const p = await novoParticipante('Cliente Chegou Tarde');
+  const r = await notaAprovada(p.id, 300.00);
   const atual = await store.contarBrindes(CAMPANHA.id);
   await store.q('UPDATE campanha SET estoque_total = $1 WHERE id = $2',
-    [atual.retirados, CAMPANHA.id]);
+    [atual.retirados + atual.baixas, CAMPANHA.id]);
   try {
-    const p = await novoParticipante('Cliente Chegou Tarde');
-    const r = await notaAprovada(p.id, 300.00);
     await esperaErro(() => svc.entregarBrinde({
       direitoId: r.direito.id, atendente: 'atendente@aldeia', documentoConferido: 'RG',
     }, '127.0.0.1'), 'E-BRD-04');
+  } finally {
+    await store.q('UPDATE campanha SET estoque_total = 300 WHERE id = $1', [CAMPANHA.id]);
+  }
+});
+
+teste('Estoque zerado encerra a campanha: cadastro segue, nota nova não entra', async () => {
+  const atual = await store.contarBrindes(CAMPANHA.id);
+  await store.q('UPDATE campanha SET estoque_total = $1 WHERE id = $2',
+    [atual.retirados + atual.baixas, CAMPANHA.id]);
+  try {
+    const p = await novoParticipante('Cliente Pos Encerramento');   // cadastro continua aberto
+    await esperaErro(() => notaAprovada(p.id, 300.00), 'E-NOTA-17');
   } finally {
     await store.q('UPDATE campanha SET estoque_total = 300 WHERE id = $1', [CAMPANHA.id]);
   }

@@ -67,6 +67,16 @@ async function enviarNota(participanteId, nota, ip, userAgent) {
     if (!p) throw err('E-AUTH-03', 'Participante não encontrado.');
     const campanha = await store.getCampanha(cli, CAMPANHA.id);
 
+    // Estoque zerado = campanha encerrada. O cadastro na plataforma Aldeia
+    // Premia continua aberto (não é vinculado a esta campanha), mas notas novas
+    // não entram: não haveria brinde para entregar.
+    if (campanha.modalidade === 'COMPRE_GANHE') {
+      const est = await store.contarBrindes(campanha.id);
+      if (est.total && est.disponiveis <= 0)
+        throw err('E-NOTA-17', 'A campanha Natal Luz foi encerrada por esgotamento de estoque. ' +
+          'Seu cadastro continua ativo na plataforma Aldeia Premia para as próximas campanhas.');
+    }
+
     // 1) Método principal: chave/QR da NFC-e (estruturado) ---------------------
     // Preserva letras: a chave da NFS-e nacional é alfanumérica. Quem decide
     // o que é válido é core.parseChaveNFe, logo abaixo.
